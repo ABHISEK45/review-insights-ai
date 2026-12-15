@@ -40,6 +40,16 @@ class Review:
     replied: bool
 
 
+_TAG = re.compile(r"<br\s*/?>|</?p>", re.IGNORECASE)
+
+
+def clean_text(value: Any) -> str:
+    """Turn HTML line breaks from scrapers into spaces and tidy whitespace."""
+    if not value:
+        return ""
+    return " ".join(_TAG.sub(" ", str(value)).split())
+
+
 def _first(record: dict, fields: Iterable[str]) -> Any:
     for field in fields:
         value = record.get(field)
@@ -96,13 +106,12 @@ def normalize(record: dict, index: int, mapping: dict | None = None) -> Review |
             return record.get(mapping[key])
         return _first(record, defaults)
 
-    text = pick("textField", TEXT_FIELDS)
-    text = str(text).strip() if text else ""
+    text = clean_text(pick("textField", TEXT_FIELDS))
     # Trustpilot-style records keep a separate headline; Google Maps "title" is the place name.
     if not is_google_maps and not mapping.get("textField"):
-        headline = _first(record, TITLE_FIELDS)
-        if headline and str(headline).strip() and str(headline).strip() not in text:
-            text = f"{str(headline).strip()}. {text}".strip()
+        headline = clean_text(_first(record, TITLE_FIELDS))
+        if headline and headline not in text:
+            text = f"{headline}. {text}".strip()
 
     rating = parse_rating(pick("ratingField", RATING_FIELDS))
     if not text and rating is None:

@@ -76,3 +76,8 @@ def test_records_without_group_fall_into_all():
     groups = normalize_all([{"text": "fine", "rating": 4}])
     assert list(groups) == ["all"]
     assert groups["all"][0].group_name == "All reviews"
+
+
+def test_html_line_breaks_are_removed():
+    review = normalize({"text": "Great food.<br><br>Slow  service<br/>though", "rating": 4}, 0)
+    assert review.text == "Great food. Slow service though"

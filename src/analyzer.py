@@ -58,45 +58,64 @@ class LlmClient(Protocol):
     def generate_json(self, prompt: str) -> str: ...
 
 
-class GeminiClient:
-    """Calls Gemini and asks for JSON that matches LlmAnalysis."""
+RETRYABLE_CODES = (429, 500, 502, 503, 504)
+DEFAULT_FALLBACK_MODELS = "gemini-3.5-flash"
 
-    def __init__(self, api_key: str | None = None, model: str | None = None):
+
+class GeminiClient:
+    """Calls Gemini and asks for JSON that matches LlmAnalysis.
+
+    If the main model is overloaded (429/5xx), it retries briefly and then tries the
+    fallback models in GEMINI_FALLBACK_MODELS (comma separated)."""
+
+    def __init__(self, api_key: str | None = None, model: str | None = None, log=None):
         from google import genai  # imported here so tests don't need the package
 
         api_key = api_key or os.getenv("GEMINI_API_KEY")
-        self.model = model or os.getenv("GEMINI_MODEL")
+        main_model = model or os.getenv("GEMINI_MODEL")
         if not api_key:
             raise RuntimeError("GEMINI_API_KEY is not set")
-        if not self.model:
+        if not main_model:
             raise RuntimeError("GEMINI_MODEL is not set")
-        self.client = genai.Client(api_key=api_key)
+        fallbacks = os.getenv("GEMINI_FALLBACK_MODELS", DEFAULT_FALLBACK_MODELS)
+        self.models = [main_model] + [m.strip() for m in fallbacks.split(",") if m.strip() and m.strip() != main_model]
+        # Each request may take at most 2 minutes.
+        self.client = genai.Client(api_key=api_key, http_options={"timeout": 120_000})
         # Low thinking keeps cost down; set GEMINI_THINKING=medium for harder datasets.
         self.thinking = (os.getenv("GEMINI_THINKING") or "low").upper()
+        self.log = log or (lambda message: None)
+        self.delays = [3, 10]
+
+    def _call(self, model: str, prompt: str) -> str:
+        response = self.client.models.generate_content(
+            model=model,
+            contents=prompt,
+            config={
+                "response_mime_type": "application/json",
+                "response_schema": LlmAnalysis,
+                "temperature": 0.2,
+                "thinking_config": {"thinking_level": self.thinking},
+            },
+        )
+        return response.text or ""
 
     def generate_json(self, prompt: str) -> str:
         from google.genai import errors
 
-        delays = [5, 15, 40]  # Gemini often returns 429/503 for a short time when busy
-        for attempt in range(len(delays) + 1):
-            try:
-                response = self.client.models.generate_content(
-                    model=self.model,
-                    contents=prompt,
-                    config={
-                        "response_mime_type": "application/json",
-                        "response_schema": LlmAnalysis,
-                        "temperature": 0.2,
-                        "thinking_config": {"thinking_level": self.thinking},
-                    },
-                )
-                return response.text or ""
-            except errors.APIError as error:
-                retryable = getattr(error, "code", None) in (429, 500, 502, 503, 504)
-                if not retryable or attempt == len(delays):
-                    raise
-                time.sleep(delays[attempt])
-        return ""
+        last_error: Exception | None = None
+        for model in self.models:
+            for attempt in range(len(self.delays) + 1):
+                try:
+                    return self._call(model, prompt)
+                except errors.APIError as error:
+                    if getattr(error, "code", None) not in RETRYABLE_CODES:
+                        raise
+                    last_error = error
+                    self.log(f"{model} busy ({error.code}), attempt {attempt + 1}")
+                    if attempt < len(self.delays):
+                        time.sleep(self.delays[attempt])
+            self.log(f"{model} still busy, trying the next model")
+        raise last_error or RuntimeError("No Gemini model available")
 
 
 def _review_line(review: Review) -> str:

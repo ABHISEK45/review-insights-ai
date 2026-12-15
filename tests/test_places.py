@@ -55,3 +55,32 @@ def test_pasted_reviews_used_alone(monkeypatch):
     _fake_sources(monkeypatch)
     records = asyncio.run(load_records({"reviews": DEMO}))
     assert [r["placeId"] for r in records] == ["demo-cafe"]
+
+
+class _FakeOpener:
+    def __init__(self, code, location):
+        self.code, self.location = code, location
+
+    def open(self, request, timeout=None):
+        import urllib.error
+        from email.message import Message
+
+        headers = Message()
+        if self.location:
+            headers["Location"] = self.location
+        raise urllib.error.HTTPError(request.full_url, self.code, "redirect", headers, None)
+
+
+def test_short_link_is_expanded():
+    full = "https://www.google.com/maps/place/Doolally/@18.5,73.9,17z"
+    assert main.expand_short_link("https://maps.app.goo.gl/abc", _FakeOpener(302, full)) == full
+
+
+def test_full_link_is_left_alone():
+    url = "https://www.google.com/maps/place/X"
+    assert main.expand_short_link(url, _FakeOpener(500, None)) == url
+
+
+def test_broken_short_link_gives_clear_error():
+    with pytest.raises(InputError, match="full google.com/maps link"):
+        main.expand_short_link("https://maps.app.goo.gl/bad", _FakeOpener(404, None))

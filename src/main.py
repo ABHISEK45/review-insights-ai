@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import urllib.error
+import urllib.request
 from decimal import Decimal
 
 from apify import Actor
@@ -18,8 +20,33 @@ MAPS_PRICE_PER_REVIEW = Decimal("0.0006")
 DEFAULT_REVIEWS_PER_PLACE = 200
 
 
+SHORT_LINK_HOSTS = ("https://maps.app.goo.gl/", "https://goo.gl/maps/", "http://maps.app.goo.gl/")
+
+
 class InputError(Exception):
     """The input cannot be used; the message is shown to the user."""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def expand_short_link(url: str, opener=None) -> str:
+    """Turn a maps.app.goo.gl share link into the full Google Maps link it points to."""
+    if not url.startswith(SHORT_LINK_HOSTS):
+        return url
+    opener = opener or urllib.request.build_opener(_NoRedirect)
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        opener.open(request, timeout=20)
+    except urllib.error.HTTPError as error:
+        location = error.headers.get("Location")
+        if error.code in (301, 302, 303, 307, 308) and location:
+            return location
+    except OSError:
+        pass
+    raise InputError(f"Could not open the short link {url}. Paste the full google.com/maps link instead.")
 
 
 def maps_scraper_input(places: list[str], reviews_per_place: int) -> dict:
@@ -62,6 +89,8 @@ async def scrape_places(actor_input: dict, records: list[dict]) -> None:
     run_input = maps_scraper_input(places, per_place)
     if not run_input:
         return
+    for item in run_input.get("startUrls", []):
+        item["url"] = await asyncio.to_thread(expand_short_link, item["url"])
     count = len(run_input.get("startUrls", [])) + len(run_input.get("placeIds", []))
     await Actor.set_status_message(f"Fetching up to {per_place} reviews for {count} place(s) from Google Maps")
     # Cap the scraper's charge at what the requested reviews can cost, plus the start fee.
@@ -75,7 +104,13 @@ async def scrape_places(actor_input: dict, records: list[dict]) -> None:
         raise InputError(f"Fetching Google Maps reviews ended with status {status}.")
     before = len(records)
     await read_dataset(run.default_dataset_id, records)
-    Actor.log.info(f"Fetched {len(records) - before} review(s) from Google Maps")
+    fetched = len(records) - before
+    Actor.log.info(f"Fetched {fetched} review(s) from Google Maps")
+    if not fetched:
+        raise InputError(
+            "Google Maps returned no reviews. Check that each link opens a single business page "
+            "(not a search or area) and that the business has reviews."
+        )
 
 
 async def load_records(actor_input: dict) -> list[dict]:

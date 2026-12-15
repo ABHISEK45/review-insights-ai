@@ -139,6 +139,9 @@ class GeminiClient:
                         break
                     if code not in RETRYABLE_CODES:
                         raise
+                    if code == 504:  # a timeout already cost 90 seconds; don't wait for another
+                        self.log(f"{model} timed out, trying the next model")
+                        break
                     self.log(f"{model} busy ({code}), attempt {attempt + 1}")
                     if attempt < len(self.delays):
                         time.sleep(self.delays[attempt])

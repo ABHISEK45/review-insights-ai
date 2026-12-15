@@ -79,3 +79,10 @@ def test_thinking_rejection_retries_without_it(monkeypatch):
     assert client.generate_json("p") == "ok"
     assert calls == ["main-model", "main-model"]
     assert "main-model" in client.no_thinking
+
+
+def test_timeout_moves_to_next_model_without_retry(monkeypatch):
+    timeout = errors.ServerError(504, {"error": {"code": 504, "message": "deadline", "status": "DEADLINE_EXCEEDED"}})
+    client, calls = make_client(monkeypatch, [timeout, "ok"])
+    assert client.generate_json("p") == "ok"
+    assert calls == ["main-model", "backup-model"]

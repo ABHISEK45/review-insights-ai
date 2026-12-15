@@ -3,7 +3,7 @@
 import asyncio
 import json
 
-from src.main import run
+from src.main import make_llm, run
 
 ANSWER = {
     "summary": "Slow service hurts an otherwise liked cafe.",
@@ -48,23 +48,18 @@ def test_actor_charges_only_successful_reports(tmp_path, monkeypatch):
     assert (kvs / "REPORT").read_text().startswith("# Demo Cafe")
 
 
-def test_own_gemini_key_is_used(tmp_path, monkeypatch):
-    kvs = tmp_path / "key_value_stores" / "default"
-    kvs.mkdir(parents=True)
-    (kvs / "INPUT.json").write_text(json.dumps({
-        "geminiApiKey": "  user-key  ",
-        "reviews": [{"placeId": "p1", "title": "Demo Cafe", "reviewId": "id1", "stars": 1, "text": "Coffee was cold."}],
-    }))
-    monkeypatch.setenv("APIFY_LOCAL_STORAGE_DIR", str(tmp_path))
-    seen = {}
 
-    class SpyClient(FakeLlm):
-        def __init__(self, api_key=None, log=None):
-            seen["key"] = api_key
+class SpyClient:
+    def __init__(self, api_key=None, log=None):
+        self.api_key = api_key
 
+
+def test_own_gemini_key_is_used(monkeypatch):
     monkeypatch.setattr("src.main.GeminiClient", SpyClient)
-    try:
-        asyncio.run(run())
-    except SystemExit as exit_:
-        assert exit_.code in (0, None)
-    assert seen["key"] == "user-key"
+    assert make_llm({"geminiApiKey": "  user-key  "}).api_key == "user-key"
+
+
+def test_default_key_when_none_given(monkeypatch):
+    monkeypatch.setattr("src.main.GeminiClient", SpyClient)
+    assert make_llm({}).api_key is None
+    assert make_llm({"geminiApiKey": "   "}).api_key is None

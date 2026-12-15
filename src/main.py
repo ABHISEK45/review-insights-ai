@@ -24,6 +24,14 @@ async def load_records(actor_input: dict) -> list[dict]:
     return records
 
 
+def make_llm(actor_input: dict) -> LlmClient:
+    """Use the customer's own Gemini key if they gave one, otherwise ours."""
+    own_key = (actor_input.get("geminiApiKey") or "").strip()
+    if own_key:
+        Actor.log.info("Using the Gemini API key from the input")
+    return GeminiClient(api_key=own_key or None, log=Actor.log.warning)
+
+
 async def run(llm: LlmClient | None = None) -> None:
     async with Actor:
         actor_input = await Actor.get_input() or {}
@@ -39,10 +47,7 @@ async def run(llm: LlmClient | None = None) -> None:
 
         max_reviews = max(20, min(int(actor_input.get("maxReviewsPerGroup") or 300), MAX_REVIEWS_CAP))
         max_groups = int(actor_input.get("maxGroups") or 50)
-        own_key = (actor_input.get("geminiApiKey") or "").strip()
-        if own_key:
-            Actor.log.info("Using the Gemini API key from the input")
-        llm = llm or GeminiClient(api_key=own_key or None, log=Actor.log.warning)
+        llm = llm or make_llm(actor_input)
         Actor.log.info(f"Loaded {len(records)} records in {len(groups)} group(s)")
 
         store = await Actor.open_key_value_store()

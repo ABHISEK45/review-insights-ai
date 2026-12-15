@@ -19,6 +19,7 @@ MAX_INPUT_RECORDS = 200_000
 MAPS_SCRAPER = "compass/Google-Maps-Reviews-Scraper"
 MAPS_PRICE_PER_REVIEW = Decimal("0.0006")
 DEFAULT_REVIEWS_PER_PLACE = 200
+FREE_PLAN_MAX_REPORTS = 3
 
 
 SHORT_LINK_HOSTS = ("https://maps.app.goo.gl/", "https://goo.gl/maps/", "http://maps.app.goo.gl/")
@@ -173,9 +174,24 @@ def make_llm(actor_input: dict) -> LlmClient:
     return GeminiClient(api_key=own_key or None, log=Actor.log.warning)
 
 
+def free_plan_limit(actor_input: dict, is_paying: bool) -> int | None:
+    """Users on Apify's free plan bring no revenue, so without their own key they get a few reports per run."""
+    if is_paying or (actor_input.get("geminiApiKey") or "").strip():
+        return None
+    return FREE_PLAN_MAX_REPORTS
+
+
 async def run(llm: LlmClient | None = None) -> None:
     async with Actor:
         actor_input = await Actor.get_input() or {}
+        limit = free_plan_limit(actor_input, Actor.configuration.user_is_paying) if Actor.is_at_home() else None
+        requested = int(actor_input.get("maxGroups") or 50)
+        if limit is not None and requested > limit:
+            actor_input["maxGroups"] = limit
+            Actor.log.warning(
+                f"Apify free plan: up to {limit} reports per run. Upgrade your Apify plan "
+                "or add your own Gemini API key to analyse more businesses in one run."
+            )
         try:
             records = await load_records(actor_input)
         except InputError as error:
@@ -229,4 +245,7 @@ async def run(llm: LlmClient | None = None) -> None:
 
         if markdown_parts:
             await store.set_value("REPORT", "\n---\n\n".join(markdown_parts), content_type="text/markdown")
-        await Actor.set_status_message(f"Done: {done} report(s), {failed} skipped", is_terminal=True)
+        message = f"Done: {done} report(s), {failed} skipped"
+        if limit is not None and len(groups) > limit:
+            message += f" (free plan limit: {limit} businesses per run)"
+        await Actor.set_status_message(message, is_terminal=True)

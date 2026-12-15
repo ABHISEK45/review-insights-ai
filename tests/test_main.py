@@ -63,3 +63,11 @@ def test_default_key_when_none_given(monkeypatch):
     monkeypatch.setattr("src.main.GeminiClient", SpyClient)
     assert make_llm({}).api_key is None
     assert make_llm({"geminiApiKey": "   "}).api_key is None
+
+
+def test_free_plan_limit():
+    from src.main import FREE_PLAN_MAX_REPORTS, free_plan_limit
+
+    assert free_plan_limit({}, is_paying=False) == FREE_PLAN_MAX_REPORTS
+    assert free_plan_limit({}, is_paying=True) is None
+    assert free_plan_limit({"geminiApiKey": "k"}, is_paying=False) is None

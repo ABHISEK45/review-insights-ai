@@ -90,7 +90,7 @@
         "maxGroups": {
             "title": "Max businesses per run",
             "type": "integer",
-            "description": "Stop after this many reports. Businesses with the most reviews go first.",
+            "description": "Stop after this many reports. Businesses with the most reviews go first. On the Apify free plan a run makes up to 3 reports, unless you add your own Gemini key.",
             "default": 50,
             "minimum": 1,
             "maximum": 500

@@ -6,6 +6,8 @@ from datetime import timedelta
 
 from src.normalize import Review
 
+MIN_TREND_REVIEWS = 5
+NO_TREND = "not enough history"
 RECENT_DAYS = 90
 
 
@@ -21,6 +23,8 @@ def compute_stats(reviews: list[Review]) -> dict:
     oldest = min((r.date for r in dated), default=None)
 
     recent_avg = earlier_avg = None
+    recent: list[float] = []
+    earlier: list[float] = []
     if newest is not None:
         cutoff = newest - timedelta(days=RECENT_DAYS)
         recent = [r.rating for r in dated if r.rating is not None and r.date >= cutoff]
@@ -28,8 +32,9 @@ def compute_stats(reviews: list[Review]) -> dict:
         recent_avg = round(sum(recent) / len(recent), 2) if recent else None
         earlier_avg = round(sum(earlier) / len(earlier), 2) if earlier else None
 
-    trend = None
-    if recent_avg is not None and earlier_avg is not None:
+    # A trend needs enough reviews on both sides of the 90-day line to mean anything.
+    trend = NO_TREND
+    if len(recent) >= MIN_TREND_REVIEWS and len(earlier) >= MIN_TREND_REVIEWS:
         diff = recent_avg - earlier_avg
         trend = "improving" if diff >= 0.25 else "declining" if diff <= -0.25 else "stable"
 

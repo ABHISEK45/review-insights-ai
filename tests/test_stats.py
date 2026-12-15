@@ -20,14 +20,14 @@ def test_stats_counts_and_trend():
     assert stats["ownerReplyRate"] == 0.25
     assert stats["recent90DaysAverage"] == 1.5
     assert stats["earlierAverage"] == 5.0
-    assert stats["trend"] == "declining"
+    assert stats["trend"] == "not enough history"  # only 2 reviews on each side
     assert stats["newestReviewDate"] == "2026-11-26"
 
 
 def test_stats_without_dates_or_ratings():
     stats = compute_stats([Review("x", "g", "Shop", "hi", None, None, False)])
     assert stats["averageRating"] is None
-    assert stats["trend"] is None
+    assert stats["trend"] == "not enough history"
     assert stats["negativeShare"] is None
 
 
@@ -50,3 +50,10 @@ def test_reply_targets_are_recent_unanswered_negatives():
     targets = pick_reply_targets(reviews, 5)
     assert [r.review_id for r in targets] == ["id2", "id1"]
     assert pick_reply_targets(reviews, 0) == []
+
+
+def test_trend_with_enough_reviews():
+    reviews = [make(i, 5, 200 + i) for i in range(5)] + [make(10 + i, 2, i) for i in range(5)]
+    assert compute_stats(reviews)["trend"] == "declining"
+    reviews = [make(i, 3, 200 + i) for i in range(5)] + [make(10 + i, 3, i) for i in range(5)]
+    assert compute_stats(reviews)["trend"] == "stable"

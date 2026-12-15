@@ -84,3 +84,22 @@ def test_full_link_is_left_alone():
 def test_broken_short_link_gives_clear_error():
     with pytest.raises(InputError, match="full google.com/maps link"):
         main.expand_short_link("https://maps.app.goo.gl/bad", _FakeOpener(404, None))
+
+
+def _review(search, place, title, count):
+    return {"searchString": search, "placeId": place, "title": title, "reviewsCount": count, "text": "x"}
+
+
+def test_search_link_keeps_only_matching_place():
+    records = [
+        _review("doolally+pune", "b", "1st Brewhouse", 832),
+        _review("doolally+pune", "d", "Doolally Taproom - Koregaon Park", 500),
+        _review("doolally+pune", "d", "Doolally Taproom - Koregaon Park", 500),
+    ]
+    kept = main.keep_best_matches(records)
+    assert {r["placeId"] for r in kept} == {"d"} and len(kept) == 2
+
+
+def test_single_place_and_plain_reviews_untouched():
+    records = [_review("punjab grill", "p", "Punjab Grill", 10), {"placeId": "x", "text": "y"}]
+    assert main.keep_best_matches(records) == records

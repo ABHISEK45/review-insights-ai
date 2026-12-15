@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import urllib.error
 import urllib.request
 from decimal import Decimal
@@ -77,6 +78,40 @@ def maps_scraper_input(places: list[str], reviews_per_place: int) -> dict:
     return run_input
 
 
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", (text or "").lower()))
+
+
+def keep_best_matches(records: list[dict]) -> list[dict]:
+    """A search link can return several places; keep only the one the search was for.
+
+    The place whose name shares the most words with the search wins; ties go to the place
+    with more Google reviews. Reviews that did not come from a search are kept as they are.
+    """
+    by_search: dict[str, dict[str, list[dict]]] = {}
+    for record in records:
+        search = record.get("searchString")
+        if search:
+            by_search.setdefault(search, {}).setdefault(record.get("placeId") or "", []).append(record)
+
+    dropped: set[tuple[str, str]] = set()
+    for search, places in by_search.items():
+        if len(places) < 2:
+            continue
+        query = _words(search.replace("+", " "))
+
+        def score(place_id: str) -> tuple[int, int]:
+            first = places[place_id][0]
+            return len(query & _words(first.get("title", ""))), int(first.get("reviewsCount") or 0)
+
+        best = max(places, key=score)
+        for place_id in places:
+            if place_id != best:
+                dropped.add((search, place_id))
+        Actor.log.info(f"Search link '{search}' matched {len(places)} places; keeping {places[best][0].get('title')}")
+    return [r for r in records if (r.get("searchString"), r.get("placeId") or "") not in dropped]
+
+
 async def read_dataset(dataset_id: str, records: list[dict]) -> None:
     dataset = await Actor.open_dataset(id=dataset_id, force_cloud=Actor.is_at_home())
     async for item in dataset.iterate_items(limit=MAX_INPUT_RECORDS, clean=True):
@@ -94,7 +129,10 @@ async def scrape_places(actor_input: dict, records: list[dict]) -> None:
     count = len(run_input.get("startUrls", [])) + len(run_input.get("placeIds", []))
     await Actor.set_status_message(f"Fetching up to {per_place} reviews for {count} place(s) from Google Maps")
     # Cap the scraper's charge at what the requested reviews can cost, plus the start fee.
-    budget = MAPS_PRICE_PER_REVIEW * per_place * count + Decimal("0.01")
+    # Search links can return a few extra places, so they get room for three places each.
+    searches = sum("/maps/search/" in u["url"] and "query_place_id" not in u["url"]
+                   for u in run_input.get("startUrls", []))
+    budget = MAPS_PRICE_PER_REVIEW * per_place * (count + 2 * searches) + Decimal("0.01")
     try:
         run = await Actor.call(MAPS_SCRAPER, run_input, max_total_charge_usd=budget)
     except Exception as error:  # noqa: BLE001 - shown to the user
@@ -102,9 +140,11 @@ async def scrape_places(actor_input: dict, records: list[dict]) -> None:
     status = getattr(run.status, "value", run.status)
     if status != "SUCCEEDED":
         raise InputError(f"Fetching Google Maps reviews ended with status {status}.")
-    before = len(records)
-    await read_dataset(run.default_dataset_id, records)
-    fetched = len(records) - before
+    scraped: list[dict] = []
+    await read_dataset(run.default_dataset_id, scraped)
+    scraped = keep_best_matches(scraped)
+    records.extend(scraped)
+    fetched = len(scraped)
     Actor.log.info(f"Fetched {fetched} review(s) from Google Maps")
     if not fetched:
         raise InputError(

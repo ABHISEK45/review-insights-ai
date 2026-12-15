@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+storage/
+apify_storage/
+.pytest_cache/
+.DS_Store
+.idea/
+.vscode/

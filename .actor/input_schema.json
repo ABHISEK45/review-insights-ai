@@ -1,0 +1,67 @@
+{
+    "title": "Review Insights AI input",
+    "type": "object",
+    "schemaVersion": 1,
+    "properties": {
+        "datasetId": {
+            "title": "Reviews dataset ID",
+            "type": "string",
+            "description": "ID of the dataset from a reviews scraper run (for example Google Maps Reviews Scraper or Trustpilot Reviews Scraper). Open the run, go to Storage and copy the dataset ID.",
+            "editor": "textfield"
+        },
+        "reviews": {
+            "title": "Reviews (JSON array)",
+            "type": "array",
+            "description": "Or paste review objects directly. Each needs at least review text or a rating. Optional fields: rating, date, reviewId and a business identifier.",
+            "editor": "json",
+            "prefill": [
+                {"placeId": "demo-cafe", "title": "Demo Cafe", "reviewId": "a1", "stars": 2, "publishedAtDate": "2026-11-20T10:00:00Z", "text": "Coffee was cold and we waited 25 minutes for our order."},
+                {"placeId": "demo-cafe", "title": "Demo Cafe", "reviewId": "a2", "stars": 5, "publishedAtDate": "2026-11-18T09:00:00Z", "text": "Lovely staff and the best croissants in town."}
+            ]
+        },
+        "businessContext": {
+            "title": "About the business (optional)",
+            "type": "string",
+            "description": "A sentence about the business. It makes reply drafts more accurate, for example: 'Family-run dental clinic, appointments by phone'.",
+            "editor": "textfield"
+        },
+        "reportLanguage": {
+            "title": "Report language",
+            "type": "string",
+            "description": "Language for the summary, themes and reply drafts.",
+            "default": "English",
+            "editor": "textfield"
+        },
+        "replyDrafts": {
+            "title": "Reply drafts per business",
+            "type": "integer",
+            "description": "How many of the most recent unanswered 1-2 star reviews get a draft reply.",
+            "default": 3,
+            "minimum": 0,
+            "maximum": 10
+        },
+        "maxReviewsPerGroup": {
+            "title": "Max reviews analysed per business",
+            "type": "integer",
+            "description": "If a business has more reviews, all 1-2 star reviews are kept first (up to half), then the most recent ones. Stats always use every review.",
+            "default": 300,
+            "minimum": 20,
+            "maximum": 1000
+        },
+        "maxGroups": {
+            "title": "Max businesses per run",
+            "type": "integer",
+            "description": "Stop after this many reports. Businesses with the most reviews go first.",
+            "default": 50,
+            "minimum": 1,
+            "maximum": 500
+        },
+        "fieldMapping": {
+            "title": "Field mapping (advanced)",
+            "type": "object",
+            "description": "Only needed if your dataset uses unusual field names. Keys: textField, ratingField, dateField, groupField, groupNameField.",
+            "editor": "json",
+            "prefill": {}
+        }
+    }
+}

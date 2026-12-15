@@ -1,0 +1,13 @@
+{
+    "actorSpecification": 1,
+    "name": "review-insights-ai",
+    "title": "Review Insights AI: Complaints, Praises & Reply Drafts",
+    "description": "Turn Google Maps, Trustpilot, app store or Amazon reviews into an AI report per business: top complaints and praises with real quotes, urgent issues, rating trend, suggested actions and draft owner replies.",
+    "version": "0.1",
+    "buildTag": "latest",
+    "input": "./input_schema.json",
+    "dockerfile": "../Dockerfile",
+    "storages": {
+        "dataset": "./dataset_schema.json"
+    }
+}

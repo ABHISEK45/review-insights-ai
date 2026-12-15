@@ -1,0 +1,245 @@
+"""LLM analysis: build the prompt, validate the answer, and assemble the report."""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Literal, Protocol
+
+from pydantic import BaseModel, Field, ValidationError
+
+from src.normalize import Review
+from src.stats import compute_stats, pick_reply_targets, sample_reviews
+
+MAX_CHARS_PER_REVIEW = 600
+MAX_QUOTE_CHARS = 200
+MAX_EXAMPLES = 3
+
+
+class Theme(BaseModel):
+    theme: str
+    description: str
+    severity: Literal["low", "medium", "high"] = "medium"
+    reviewIds: list[str] = Field(default_factory=list)
+
+
+class UrgentIssue(BaseModel):
+    issue: str
+    reviewIds: list[str] = Field(default_factory=list)
+
+
+class ReplyDraft(BaseModel):
+    reviewId: str
+    reply: str
+
+
+class LlmAnalysis(BaseModel):
+    summary: str
+    sentiment: Literal["positive", "mixed", "negative"]
+    topComplaints: list[Theme] = Field(default_factory=list, max_length=8)
+    topPraises: list[Theme] = Field(default_factory=list, max_length=8)
+    urgentIssues: list[UrgentIssue] = Field(default_factory=list)
+    suggestedActions: list[str] = Field(default_factory=list, max_length=6)
+    replyDrafts: list[ReplyDraft] = Field(default_factory=list)
+
+
+class LlmClient(Protocol):
+    def generate_json(self, prompt: str) -> str: ...
+
+
+class GeminiClient:
+    """Calls Gemini and asks for JSON that matches LlmAnalysis."""
+
+    def __init__(self, api_key: str | None = None, model: str | None = None):
+        from google import genai  # imported here so tests don't need the package
+
+        api_key = api_key or os.getenv("GEMINI_API_KEY")
+        self.model = model or os.getenv("GEMINI_MODEL")
+        if not api_key:
+            raise RuntimeError("GEMINI_API_KEY is not set")
+        if not self.model:
+            raise RuntimeError("GEMINI_MODEL is not set")
+        self.client = genai.Client(api_key=api_key)
+
+    def generate_json(self, prompt: str) -> str:
+        response = self.client.models.generate_content(
+            model=self.model,
+            contents=prompt,
+            config={
+                "response_mime_type": "application/json",
+                "response_schema": LlmAnalysis,
+                "temperature": 0.2,
+            },
+        )
+        return response.text or ""
+
+
+def _review_line(review: Review) -> str:
+    stars = f"{review.rating:g}★" if review.rating is not None else "no rating"
+    date = review.date.date().isoformat() if review.date else "no date"
+    text = " ".join(review.text.split())[:MAX_CHARS_PER_REVIEW]
+    return f"[{review.review_id}] {stars} {date}: {text}"
+
+
+def build_prompt(
+    group_name: str,
+    stats: dict,
+    sample: list[Review],
+    reply_targets: list[Review],
+    language: str,
+    business_context: str,
+) -> str:
+    lines = "\n".join(_review_line(r) for r in sample)
+    targets = ", ".join(r.review_id for r in reply_targets) or "none"
+    context = business_context.strip() or "not given"
+    return f"""You analyse customer reviews for a business owner. Be specific and practical.
+
+Business: {group_name}
+Extra context from the owner: {context}
+Stats (computed from all {stats['reviewCount']} reviews; do not recalculate): {json.dumps(stats)}
+
+Rules:
+- Base every point only on the reviews below. Do not invent facts.
+- For each theme, list in reviewIds the IDs of ALL reviews below that mention it.
+- topComplaints and topPraises: at most 6 each, most frequent first. Merge near-duplicates.
+- urgentIssues: only safety, health or hygiene, fraud or billing abuse, legal threats,
+  discrimination or staff misconduct. Empty list if none.
+- suggestedActions: up to 5 concrete steps the owner can take.
+- replyDrafts: write one reply for each of these review IDs: {targets}.
+  Replies are polite, short (2-4 sentences), name the specific problem, do not admit
+  legal liability, do not promise refunds, and invite the customer to get in touch.
+- Write all text in {language}. Keep review IDs exactly as given.
+
+Reviews ({len(sample)} shown, newest first):
+{lines}
+"""
+
+
+def _clean_ids(ids: list[str], known: dict[str, Review]) -> list[str]:
+    seen: list[str] = []
+    for review_id in ids:
+        if review_id in known and review_id not in seen:
+            seen.append(review_id)
+    return seen
+
+
+def _quote(review: Review) -> dict:
+    text = " ".join(review.text.split())
+    if len(text) > MAX_QUOTE_CHARS:
+        text = text[: MAX_QUOTE_CHARS - 1].rstrip() + "…"
+    return {"reviewId": review.review_id, "rating": review.rating, "quote": text}
+
+
+def _themes(themes: list[Theme], known: dict[str, Review]) -> list[dict]:
+    result = []
+    for theme in themes:
+        ids = _clean_ids(theme.reviewIds, known)
+        if not ids:  # a theme with no real review behind it is dropped
+            continue
+        result.append({
+            "theme": theme.theme,
+            "description": theme.description,
+            "severity": theme.severity,
+            "mentions": len(ids),
+            "examples": [_quote(known[i]) for i in ids[:MAX_EXAMPLES]],
+        })
+    return sorted(result, key=lambda t: t["mentions"], reverse=True)
+
+
+class AnalysisError(Exception):
+    pass
+
+
+def parse_analysis(raw: str) -> LlmAnalysis:
+    try:
+        return LlmAnalysis.model_validate_json(raw)
+    except ValidationError as error:
+        raise AnalysisError(f"LLM returned invalid JSON: {error.error_count()} errors") from error
+
+
+def analyze_group(
+    group_key: str,
+    reviews: list[Review],
+    llm: LlmClient,
+    *,
+    max_reviews: int = 300,
+    language: str = "English",
+    reply_drafts: int = 3,
+    business_context: str = "",
+) -> dict:
+    """Build the full report for one business. Raises AnalysisError if the LLM fails twice."""
+    stats = compute_stats(reviews)
+    sample = sample_reviews(reviews, max_reviews)
+    if not sample:
+        raise AnalysisError("No reviews with text to analyse")
+    reply_targets = pick_reply_targets(sample, reply_drafts)
+    group_name = reviews[0].group_name
+    prompt = build_prompt(group_name, stats, sample, reply_targets, language, business_context)
+
+    last_error: Exception | None = None
+    for _ in range(2):
+        try:
+            analysis = parse_analysis(llm.generate_json(prompt))
+            break
+        except AnalysisError as error:
+            last_error = error
+    else:
+        raise AnalysisError(str(last_error))
+
+    known = {r.review_id: r for r in sample}
+    target_ids = {r.review_id for r in reply_targets}
+    replies = []
+    for draft in analysis.replyDrafts:
+        if draft.reviewId in target_ids and draft.reviewId not in {d["reviewId"] for d in replies}:
+            replies.append({**_quote(known[draft.reviewId]), "draftReply": draft.reply.strip()})
+
+    urgent = []
+    for issue in analysis.urgentIssues:
+        ids = _clean_ids(issue.reviewIds, known)
+        if ids:
+            urgent.append({"issue": issue.issue, "examples": [_quote(known[i]) for i in ids[:MAX_EXAMPLES]]})
+
+    return {
+        "groupKey": group_key,
+        "name": group_name,
+        **stats,
+        "reviewsAnalysed": len(sample),
+        "summary": analysis.summary.strip(),
+        "sentiment": analysis.sentiment,
+        "topComplaints": _themes(analysis.topComplaints, known),
+        "topPraises": _themes(analysis.topPraises, known),
+        "urgentIssues": urgent,
+        "suggestedActions": [a.strip() for a in analysis.suggestedActions if a.strip()],
+        "replyDrafts": replies,
+    }
+
+
+def to_markdown(report: dict) -> str:
+    """A readable version of one report for the key-value store."""
+    lines = [f"# {report['name']}", ""]
+    avg = report.get("averageRating")
+    lines.append(
+        f"**{report['reviewCount']} reviews** · average {avg if avg is not None else 'n/a'} · "
+        f"trend: {report.get('trend') or 'n/a'} · owner reply rate: "
+        f"{round((report.get('ownerReplyRate') or 0) * 100)}%"
+    )
+    lines += ["", report["summary"], ""]
+    for title, key in (("Top complaints", "topComplaints"), ("What customers like", "topPraises")):
+        if report[key]:
+            lines.append(f"## {title}")
+            for theme in report[key]:
+                lines.append(f"- **{theme['theme']}** ({theme['mentions']} reviews): {theme['description']}")
+            lines.append("")
+    if report["urgentIssues"]:
+        lines.append("## Urgent issues")
+        lines += [f"- {issue['issue']}" for issue in report["urgentIssues"]]
+        lines.append("")
+    if report["suggestedActions"]:
+        lines.append("## Suggested actions")
+        lines += [f"{n}. {a}" for n, a in enumerate(report["suggestedActions"], 1)]
+        lines.append("")
+    if report["replyDrafts"]:
+        lines.append("## Draft replies")
+        for draft in report["replyDrafts"]:
+            lines += [f"> {draft['quote']}", "", draft["draftReply"], ""]
+    return "\n".join(lines).rstrip() + "\n"

@@ -1,0 +1,100 @@
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from src.analyzer import AnalysisError, analyze_group, build_prompt, to_markdown
+from src.normalize import Review
+
+NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+
+def make(i, rating, text, days_ago=0, replied=False):
+    return Review(f"id{i}", "place1", "Demo Cafe", text, rating, NOW - timedelta(days=days_ago), replied)
+
+
+REVIEWS = [
+    make(1, 1, "Waited 40 minutes and the coffee was cold.", 1),
+    make(2, 2, "Slow service, staff ignored us.", 2),
+    make(3, 5, "Lovely croissants and friendly staff.", 3),
+    make(4, 1, "Found a hair in my food. Disgusting.", 4),
+]
+
+GOOD_ANSWER = {
+    "summary": "Customers like the food but complain about slow service.",
+    "sentiment": "mixed",
+    "topComplaints": [
+        {"theme": "Slow service", "description": "Long waits", "severity": "high", "reviewIds": ["id1", "id2", "id2"]},
+        {"theme": "Invented theme", "description": "x", "severity": "low", "reviewIds": ["fake99"]},
+    ],
+    "topPraises": [{"theme": "Pastries", "description": "Good croissants", "severity": "low", "reviewIds": ["id3"]}],
+    "urgentIssues": [{"issue": "Hygiene: hair in food", "reviewIds": ["id4"]}, {"issue": "made up", "reviewIds": []}],
+    "suggestedActions": ["Add a second barista at peak hours", "  "],
+    "replyDrafts": [
+        {"reviewId": "id1", "reply": "Sorry about the wait."},
+        {"reviewId": "id3", "reply": "Not a target, should be dropped."},
+    ],
+}
+
+
+class FakeLlm:
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.prompts = []
+
+    def generate_json(self, prompt):
+        self.prompts.append(prompt)
+        return self.answers.pop(0)
+
+
+def test_report_uses_real_quotes_and_drops_invented_ids():
+    llm = FakeLlm([json.dumps(GOOD_ANSWER)])
+    report = analyze_group("place1", REVIEWS, llm, reply_drafts=2)
+
+    assert report["name"] == "Demo Cafe"
+    assert report["reviewCount"] == 4
+    assert report["reviewsAnalysed"] == 4
+    complaints = report["topComplaints"]
+    assert [c["theme"] for c in complaints] == ["Slow service"]  # invented theme dropped
+    assert complaints[0]["mentions"] == 2  # duplicate id counted once
+    assert complaints[0]["examples"][0]["quote"] == "Waited 40 minutes and the coffee was cold."
+    assert report["urgentIssues"][0]["examples"][0]["reviewId"] == "id4"
+    assert len(report["urgentIssues"]) == 1
+    assert report["suggestedActions"] == ["Add a second barista at peak hours"]
+    assert [d["reviewId"] for d in report["replyDrafts"]] == ["id1"]
+
+
+def test_retries_once_then_succeeds():
+    llm = FakeLlm(["not json", json.dumps(GOOD_ANSWER)])
+    report = analyze_group("place1", REVIEWS, llm)
+    assert report["sentiment"] == "mixed"
+    assert len(llm.prompts) == 2
+
+
+def test_fails_after_two_bad_answers():
+    llm = FakeLlm(["{}", "{\"summary\": 1}"])
+    with pytest.raises(AnalysisError):
+        analyze_group("place1", REVIEWS, llm)
+
+
+def test_no_text_raises():
+    with pytest.raises(AnalysisError):
+        analyze_group("g", [Review("x", "g", "Shop", "", 3.0, None, False)], FakeLlm([]))
+
+
+def test_prompt_contains_targets_language_and_truncated_text():
+    long_review = make(9, 1, "word " * 500, 0)
+    prompt = build_prompt("Demo Cafe", {"reviewCount": 1}, [long_review], [long_review], "Hindi", "")
+    assert "id9" in prompt
+    assert "Write all text in Hindi" in prompt
+    assert "not given" in prompt
+    assert len(prompt) < 4000
+
+
+def test_markdown_has_sections():
+    report = analyze_group("place1", REVIEWS, FakeLlm([json.dumps(GOOD_ANSWER)]), reply_drafts=2)
+    text = to_markdown(report)
+    assert text.startswith("# Demo Cafe")
+    assert "## Top complaints" in text
+    assert "## Urgent issues" in text
+    assert "Sorry about the wait." in text

@@ -1,0 +1,25 @@
+{
+    "actorSpecification": 1,
+    "fields": {},
+    "views": {
+        "overview": {
+            "title": "Overview",
+            "transformation": {
+                "fields": ["name", "reviewCount", "averageRating", "trend", "sentiment", "summary", "topComplaints", "urgentIssues"]
+            },
+            "display": {
+                "component": "table",
+                "properties": {
+                    "name": {"label": "Business", "format": "text"},
+                    "reviewCount": {"label": "Reviews", "format": "number"},
+                    "averageRating": {"label": "Avg rating", "format": "number"},
+                    "trend": {"label": "Trend", "format": "text"},
+                    "sentiment": {"label": "Sentiment", "format": "text"},
+                    "summary": {"label": "Summary", "format": "text"},
+                    "topComplaints": {"label": "Top complaints", "format": "object"},
+                    "urgentIssues": {"label": "Urgent issues", "format": "object"}
+                }
+            }
+        }
+    }
+}

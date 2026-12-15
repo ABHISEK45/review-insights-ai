@@ -48,7 +48,7 @@ Works out of the box with Google Maps reviews, Trustpilot, Apple App Store, Goog
 
 ## Pricing
 
-**$0.20 per business report.** You pay only for reports that are produced. A run over 10 competitors costs $2. You can set a maximum cost per run when you start it.
+**$0.20 per business report**, plus a tiny $0.00005 start fee per run. You pay only for reports that are produced: if a business can't be analysed, it isn't charged. A run over 10 competitors costs $2. You can set a maximum cost per run when you start it.
 
 ## Example output (shortened)
 

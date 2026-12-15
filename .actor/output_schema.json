@@ -1,0 +1,19 @@
+{
+    "actorOutputSchemaVersion": 1,
+    "title": "Review Insights AI output",
+    "description": "One report per business, app or product: rating stats and trend, summary, top complaints and praises with real quotes, urgent issues, suggested actions and draft replies. A readable Markdown version of all reports is saved as REPORT.",
+    "properties": {
+        "reports": {
+            "type": "string",
+            "title": "Reports",
+            "description": "One item per business with stats, themes, quotes, urgent issues, actions and reply drafts.",
+            "template": "{{links.apiDefaultDatasetUrl}}/items?view=overview"
+        },
+        "markdownReport": {
+            "type": "string",
+            "title": "Readable report (Markdown)",
+            "description": "All reports from this run as one Markdown document.",
+            "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/REPORT"
+        }
+    }
+}

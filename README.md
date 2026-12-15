@@ -18,7 +18,7 @@ All numbers are calculated from the data, not guessed by AI. Every quote is copi
 
 ## How to use it
 
-**Fastest: paste Google Maps links.** Add one or more business links (or place IDs) to **Google Maps places** and click **Start**. The Actor fetches the newest reviews (200 per place by default) and writes the reports.
+**Fastest: paste Google Maps links.** Add one or more business links (or place IDs) to **Google Maps places** and click **Start**. The Actor fetches the newest reviews (200 per place by default) and writes the reports. Short share links (`maps.app.goo.gl/...`) work too. Tip: open the business itself in Google Maps before tapping **Share**; if you share a search results list, the Actor keeps only the place whose name best matches your search.
 
 **Any other review source:** run a reviews scraper such as **Trustpilot Reviews Scraper** or an app store scraper, then pick that run's dataset in **Reviews dataset ID** and click **Start**.
 

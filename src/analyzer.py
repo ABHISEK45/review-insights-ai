@@ -130,19 +130,18 @@ def _quote(review: Review) -> dict:
     return {"reviewId": review.review_id, "rating": review.rating, "quote": text}
 
 
-def _themes(themes: list[Theme], known: dict[str, Review]) -> list[dict]:
+def _themes(themes: list[Theme], known: dict[str, Review], with_severity: bool = True) -> list[dict]:
     result = []
     for theme in themes:
         ids = _clean_ids(theme.reviewIds, known)
         if not ids:  # a theme with no real review behind it is dropped
             continue
-        result.append({
-            "theme": theme.theme,
-            "description": theme.description,
-            "severity": theme.severity,
-            "mentions": len(ids),
-            "examples": [_quote(known[i]) for i in ids[:MAX_EXAMPLES]],
-        })
+        item = {"theme": theme.theme, "description": theme.description}
+        if with_severity:
+            item["severity"] = theme.severity
+        item["mentions"] = len(ids)
+        item["examples"] = [_quote(known[i]) for i in ids[:MAX_EXAMPLES]]
+        result.append(item)
     return sorted(result, key=lambda t: t["mentions"], reverse=True)
 
 
@@ -207,7 +206,7 @@ def analyze_group(
         "summary": analysis.summary.strip(),
         "sentiment": analysis.sentiment,
         "topComplaints": _themes(analysis.topComplaints, known),
-        "topPraises": _themes(analysis.topPraises, known),
+        "topPraises": _themes(analysis.topPraises, known, with_severity=False),
         "urgentIssues": urgent,
         "suggestedActions": [a.strip() for a in analysis.suggestedActions if a.strip()],
         "replyDrafts": replies,

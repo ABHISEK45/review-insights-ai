@@ -58,6 +58,8 @@ def test_report_uses_real_quotes_and_drops_invented_ids():
     assert [c["theme"] for c in complaints] == ["Slow service"]  # invented theme dropped
     assert complaints[0]["mentions"] == 2  # duplicate id counted once
     assert complaints[0]["examples"][0]["quote"] == "Waited 40 minutes and the coffee was cold."
+    assert complaints[0]["severity"] == "high"
+    assert "severity" not in report["topPraises"][0]
     assert report["urgentIssues"][0]["examples"][0]["reviewId"] == "id4"
     assert len(report["urgentIssues"]) == 1
     assert report["suggestedActions"] == ["Add a second barista at peak hours"]

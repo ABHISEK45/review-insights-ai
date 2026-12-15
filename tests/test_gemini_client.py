@@ -48,9 +48,34 @@ def test_raises_when_all_models_busy(monkeypatch):
     assert len(calls) == 4
 
 
-def test_non_retryable_error_is_raised_at_once(monkeypatch):
-    bad = errors.ClientError(400, {"error": {"code": 400, "message": "bad", "status": "INVALID_ARGUMENT"}})
+def test_auth_error_is_raised_at_once(monkeypatch):
+    bad = errors.ClientError(403, {"error": {"code": 403, "message": "denied", "status": "PERMISSION_DENIED"}})
     client, calls = make_client(monkeypatch, [bad])
     with pytest.raises(errors.ClientError):
         client.generate_json("p")
     assert calls == ["main-model"]
+
+
+def test_unknown_model_moves_to_next(monkeypatch):
+    missing = errors.ClientError(404, {"error": {"code": 404, "message": "not found", "status": "NOT_FOUND"}})
+    client, calls = make_client(monkeypatch, [missing, "ok"])
+    assert client.generate_json("p") == "ok"
+    assert calls == ["main-model", "backup-model"]
+
+
+def test_daily_quota_skips_model_for_rest_of_run(monkeypatch):
+    daily = errors.ClientError(429, {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED",
+                                               "message": "Quota exceeded: requests per day limit"}})
+    client, calls = make_client(monkeypatch, [daily, "first", "second"])
+    assert client.generate_json("p") == "first"
+    assert client.generate_json("p") == "second"
+    assert calls == ["main-model", "backup-model", "backup-model"]
+
+
+def test_thinking_rejection_retries_without_it(monkeypatch):
+    bad = errors.ClientError(400, {"error": {"code": 400, "status": "INVALID_ARGUMENT",
+                                             "message": "thinking_level is not supported"}})
+    client, calls = make_client(monkeypatch, [bad, "ok"])
+    assert client.generate_json("p") == "ok"
+    assert calls == ["main-model", "main-model"]
+    assert "main-model" in client.no_thinking

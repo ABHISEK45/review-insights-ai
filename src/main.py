@@ -248,4 +248,6 @@ async def run(llm: LlmClient | None = None) -> None:
         message = f"Done: {done} report(s), {failed} skipped"
         if limit is not None and len(groups) > limit:
             message += f" (free plan limit: {limit} businesses per run)"
+        if failed:
+            message += ". Skipped businesses were not charged; run again later or add your own Gemini key"
         await Actor.set_status_message(message, is_terminal=True)

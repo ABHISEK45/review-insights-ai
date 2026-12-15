@@ -59,14 +59,23 @@ class LlmClient(Protocol):
 
 
 RETRYABLE_CODES = (429, 500, 502, 503, 504)
-DEFAULT_FALLBACK_MODELS = "gemini-3.5-flash"
+# Free tier per day: the Flash models allow about 20 requests each, the Flash Lite models about 500.
+DEFAULT_FALLBACK_MODELS = "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite"
+# Errors where the request is fine but this model can't serve it; the next model may.
+MODEL_UNAVAILABLE_CODES = (400, 404)
+
+
+def _daily_quota_used_up(error: Exception) -> bool:
+    text = str(error).lower()
+    return "per day" in text or "perday" in text
 
 
 class GeminiClient:
     """Calls Gemini and asks for JSON that matches LlmAnalysis.
 
     If the main model is overloaded (429/5xx), it retries briefly and then tries the
-    fallback models in GEMINI_FALLBACK_MODELS (comma separated)."""
+    fallback models in GEMINI_FALLBACK_MODELS (comma separated). A model whose daily
+    free quota is used up is skipped for the rest of the run."""
 
     def __init__(self, api_key: str | None = None, model: str | None = None, log=None):
         from google import genai  # imported here so tests don't need the package
@@ -85,18 +94,18 @@ class GeminiClient:
         self.thinking = (os.getenv("GEMINI_THINKING") or "low").upper()
         self.log = log or (lambda message: None)
         self.delays = [5]  # one retry per model, then the next model
+        self.used_up: set[str] = set()
+        self.no_thinking: set[str] = set()  # models that rejected the thinking setting
 
     def _call(self, model: str, prompt: str) -> str:
-        response = self.client.models.generate_content(
-            model=model,
-            contents=prompt,
-            config={
-                "response_mime_type": "application/json",
-                "response_schema": LlmAnalysis,
-                "temperature": 0.2,
-                "thinking_config": {"thinking_level": self.thinking},
-            },
-        )
+        config = {
+            "response_mime_type": "application/json",
+            "response_schema": LlmAnalysis,
+            "temperature": 0.2,
+        }
+        if model not in self.no_thinking:
+            config["thinking_config"] = {"thinking_level": self.thinking}
+        response = self.client.models.generate_content(model=model, contents=prompt, config=config)
         return response.text or ""
 
     def generate_json(self, prompt: str) -> str:
@@ -104,17 +113,37 @@ class GeminiClient:
 
         last_error: Exception | None = None
         for model in self.models:
+            if model in self.used_up:
+                continue
             for attempt in range(len(self.delays) + 1):
                 try:
                     return self._call(model, prompt)
                 except errors.APIError as error:
-                    if getattr(error, "code", None) not in RETRYABLE_CODES:
-                        raise
+                    code = getattr(error, "code", None)
                     last_error = error
-                    self.log(f"{model} busy ({error.code}), attempt {attempt + 1}")
+                    if code == 429 and _daily_quota_used_up(error):
+                        self.used_up.add(model)
+                        self.log(f"{model} daily quota used up, trying the next model")
+                        break
+                    if code == 400 and model not in self.no_thinking and "thinking" in str(error).lower():
+                        self.no_thinking.add(model)
+                        self.log(f"{model} rejected the thinking setting, retrying without it")
+                        try:
+                            return self._call(model, prompt)
+                        except errors.APIError as retry_error:
+                            last_error = retry_error
+                            code = getattr(retry_error, "code", None)
+                            error = retry_error
+                    if code in MODEL_UNAVAILABLE_CODES and model != self.models[-1]:
+                        self.log(f"{model} can't take this request ({code}), trying the next model")
+                        break
+                    if code not in RETRYABLE_CODES:
+                        raise
+                    self.log(f"{model} busy ({code}), attempt {attempt + 1}")
                     if attempt < len(self.delays):
                         time.sleep(self.delays[attempt])
-            self.log(f"{model} still busy, trying the next model")
+            else:
+                self.log(f"{model} still busy, trying the next model")
         raise last_error or RuntimeError("No Gemini model available")
 
 

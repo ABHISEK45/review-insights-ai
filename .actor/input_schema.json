@@ -3,10 +3,24 @@
     "type": "object",
     "schemaVersion": 1,
     "properties": {
+        "googleMapsPlaces": {
+            "title": "Google Maps places",
+            "type": "array",
+            "editor": "stringList",
+            "description": "Paste Google Maps links of businesses (or place IDs starting with ChIJ). The Actor fetches their newest reviews with Google Maps Reviews Scraper, which is billed separately at about $0.0006 per review (around $0.12 for 200 reviews). Leave empty if you use a dataset or paste reviews below."
+        },
+        "reviewsPerPlace": {
+            "title": "Reviews to fetch per place",
+            "type": "integer",
+            "default": 200,
+            "minimum": 10,
+            "maximum": 2000,
+            "description": "Only used with Google Maps places. The newest reviews are fetched."
+        },
         "datasetId": {
             "title": "Reviews dataset ID",
             "type": "string",
-            "description": "Pick the dataset from a reviews scraper run (for example Google Maps Reviews Scraper or Trustpilot Reviews Scraper), or paste its ID.",
+            "description": "Optional. Pick the dataset of an earlier reviews scraper run (Google Maps, Trustpilot, app stores, Amazon...). The list is empty until you have run one. Leave empty to use Google Maps places above or pasted reviews below.",
             "editor": "resourcePicker",
             "resourceType": "dataset",
             "resourcePermissions": [
@@ -16,7 +30,7 @@
         "reviews": {
             "title": "Reviews (JSON array)",
             "type": "array",
-            "description": "Or paste review objects directly. Each needs at least review text or a rating. Optional fields: rating, date, reviewId and a business identifier.",
+            "description": "Optional. Paste review objects directly; they are used only when no Google Maps places and no dataset are given. Each needs review text or a rating. Optional fields: rating, date, reviewId and a business identifier.",
             "editor": "json",
             "prefill": [
                 {

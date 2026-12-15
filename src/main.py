@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal
 
 from apify import Actor
 
@@ -12,15 +13,80 @@ from src.normalize import normalize_all
 REPORT_EVENT = "report"
 MAX_REVIEWS_CAP = 1000
 MAX_INPUT_RECORDS = 200_000
+MAPS_SCRAPER = "compass/Google-Maps-Reviews-Scraper"
+MAPS_PRICE_PER_REVIEW = Decimal("0.0006")
+DEFAULT_REVIEWS_PER_PLACE = 200
+
+
+class InputError(Exception):
+    """The input cannot be used; the message is shown to the user."""
+
+
+def maps_scraper_input(places: list[str], reviews_per_place: int) -> dict:
+    """Split the user's places into Google Maps URLs and place IDs for the scraper."""
+    urls, place_ids = [], []
+    for place in places:
+        place = (place or "").strip()
+        if not place:
+            continue
+        if place.startswith(("ChIJ", "GhIJ")) and " " not in place:
+            place_ids.append(place)
+        elif place.startswith(("http://", "https://")):
+            urls.append({"url": place})
+        else:
+            raise InputError(f"Not a Google Maps link or place ID: {place}")
+    if not urls and not place_ids:
+        return {}
+    run_input: dict = {
+        "maxReviews": reviews_per_place,
+        "reviewsSort": "newest",
+        "reviewsOrigin": "google",
+        "personalData": False,
+    }
+    if urls:
+        run_input["startUrls"] = urls
+    if place_ids:
+        run_input["placeIds"] = place_ids
+    return run_input
+
+
+async def read_dataset(dataset_id: str, records: list[dict]) -> None:
+    dataset = await Actor.open_dataset(id=dataset_id, force_cloud=Actor.is_at_home())
+    async for item in dataset.iterate_items(limit=MAX_INPUT_RECORDS, clean=True):
+        records.append(dict(item))
+
+
+async def scrape_places(actor_input: dict, records: list[dict]) -> None:
+    places = list(actor_input.get("googleMapsPlaces") or [])[: int(actor_input.get("maxGroups") or 50)]
+    per_place = max(10, min(int(actor_input.get("reviewsPerPlace") or DEFAULT_REVIEWS_PER_PLACE), 2000))
+    run_input = maps_scraper_input(places, per_place)
+    if not run_input:
+        return
+    count = len(run_input.get("startUrls", [])) + len(run_input.get("placeIds", []))
+    await Actor.set_status_message(f"Fetching up to {per_place} reviews for {count} place(s) from Google Maps")
+    # Cap the scraper's charge at what the requested reviews can cost, plus the start fee.
+    budget = MAPS_PRICE_PER_REVIEW * per_place * count + Decimal("0.01")
+    try:
+        run = await Actor.call(MAPS_SCRAPER, run_input, max_total_charge_usd=budget)
+    except Exception as error:  # noqa: BLE001 - shown to the user
+        raise InputError(f"Could not fetch the Google Maps reviews: {error}") from error
+    status = getattr(run.status, "value", run.status)
+    if status != "SUCCEEDED":
+        raise InputError(f"Fetching Google Maps reviews ended with status {status}.")
+    before = len(records)
+    await read_dataset(run.default_dataset_id, records)
+    Actor.log.info(f"Fetched {len(records) - before} review(s) from Google Maps")
 
 
 async def load_records(actor_input: dict) -> list[dict]:
-    records: list[dict] = list(actor_input.get("reviews") or [])
+    records: list[dict] = []
+    await scrape_places(actor_input, records)
     dataset_id = (actor_input.get("datasetId") or "").strip()
     if dataset_id:
-        dataset = await Actor.open_dataset(id=dataset_id, force_cloud=Actor.is_at_home())
-        async for item in dataset.iterate_items(limit=MAX_INPUT_RECORDS, clean=True):
-            records.append(dict(item))
+        await read_dataset(dataset_id, records)
+    # Pasted reviews (the demo prefill included) are used only when no other source was given.
+    if not actor_input.get("googleMapsPlaces") and not dataset_id:
+        records.extend(actor_input.get("reviews") or [])
     return records
 
 
@@ -35,9 +101,15 @@ def make_llm(actor_input: dict) -> LlmClient:
 async def run(llm: LlmClient | None = None) -> None:
     async with Actor:
         actor_input = await Actor.get_input() or {}
-        records = await load_records(actor_input)
+        try:
+            records = await load_records(actor_input)
+        except InputError as error:
+            await Actor.fail(status_message=str(error))
+            return
         if not records:
-            await Actor.fail(status_message="No reviews found. Give a datasetId or a reviews array.")
+            await Actor.fail(
+                status_message="No reviews found. Add Google Maps places, pick a dataset or paste reviews."
+            )
             return
 
         groups = normalize_all(records, actor_input.get("fieldMapping") or {})

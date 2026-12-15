@@ -18,11 +18,11 @@ All numbers are calculated from the data, not guessed by AI. Every quote is copi
 
 ## How to use it
 
-1. Run a reviews scraper, for example **Google Maps Reviews Scraper** or **Trustpilot Reviews Scraper**.
-2. Open that run, go to **Storage**, and copy the **dataset ID**.
-3. Paste it into **Reviews dataset ID** here and click **Start**.
+**Fastest: paste Google Maps links.** Add one or more business links (or place IDs) to **Google Maps places** and click **Start**. The Actor fetches the newest reviews (200 per place by default) and writes the reports.
 
-You can also paste reviews as a JSON array in the **Reviews** field.
+**Any other review source:** run a reviews scraper such as **Trustpilot Reviews Scraper** or an app store scraper, then pick that run's dataset in **Reviews dataset ID** and click **Start**.
+
+You can also paste reviews as a JSON array in the **Reviews** field. Pasted reviews are used only when no places and no dataset are given.
 
 Reviews are grouped automatically by place, company, app or product, so one run can analyse many businesses, for example all competitors in your area.
 
@@ -38,6 +38,8 @@ Works out of the box with Google Maps reviews, Trustpilot, Apple App Store, Goog
 
 | Field | What it does | Default |
 |---|---|---|
+| Google Maps places | Business links or place IDs; their newest reviews are fetched for you | |
+| Reviews to fetch per place | Used with Google Maps places | 200 |
 | Reviews dataset ID | Dataset from a reviews scraper run | |
 | Reviews | Or paste review objects | |
 | About the business | One sentence that makes reply drafts more accurate | |
@@ -49,6 +51,8 @@ Works out of the box with Google Maps reviews, Trustpilot, Apple App Store, Goog
 ## Pricing
 
 **$0.20 per business report**, plus a tiny $0.00005 start fee per run. You pay only for reports that are produced: if a business can't be analysed, it isn't charged. A run over 10 competitors costs $2. You can set a maximum cost per run when you start it.
+
+When you use **Google Maps places**, the reviews are fetched by [Google Maps Reviews Scraper](https://apify.com/compass/Google-Maps-Reviews-Scraper), which bills its own small fee to your account (about $0.0006 per review, so around $0.12 for 200 reviews). The Actor caps that charge at the number of reviews you asked for.
 
 ## Example output (shortened)
 

@@ -6,8 +6,12 @@
         "datasetId": {
             "title": "Reviews dataset ID",
             "type": "string",
-            "description": "ID of the dataset from a reviews scraper run (for example Google Maps Reviews Scraper or Trustpilot Reviews Scraper). Open the run, go to Storage and copy the dataset ID.",
-            "editor": "textfield"
+            "description": "Pick the dataset from a reviews scraper run (for example Google Maps Reviews Scraper or Trustpilot Reviews Scraper), or paste its ID.",
+            "editor": "resourcePicker",
+            "resourceType": "dataset",
+            "resourcePermissions": [
+                "READ"
+            ]
         },
         "reviews": {
             "title": "Reviews (JSON array)",
@@ -15,8 +19,22 @@
             "description": "Or paste review objects directly. Each needs at least review text or a rating. Optional fields: rating, date, reviewId and a business identifier.",
             "editor": "json",
             "prefill": [
-                {"placeId": "demo-cafe", "title": "Demo Cafe", "reviewId": "a1", "stars": 2, "publishedAtDate": "2026-11-20T10:00:00Z", "text": "Coffee was cold and we waited 25 minutes for our order."},
-                {"placeId": "demo-cafe", "title": "Demo Cafe", "reviewId": "a2", "stars": 5, "publishedAtDate": "2026-11-18T09:00:00Z", "text": "Lovely staff and the best croissants in town."}
+                {
+                    "placeId": "demo-cafe",
+                    "title": "Demo Cafe",
+                    "reviewId": "a1",
+                    "stars": 2,
+                    "publishedAtDate": "2026-11-20T10:00:00Z",
+                    "text": "Coffee was cold and we waited 25 minutes for our order."
+                },
+                {
+                    "placeId": "demo-cafe",
+                    "title": "Demo Cafe",
+                    "reviewId": "a2",
+                    "stars": 5,
+                    "publishedAtDate": "2026-11-18T09:00:00Z",
+                    "text": "Lovely staff and the best croissants in town."
+                }
             ]
         },
         "businessContext": {

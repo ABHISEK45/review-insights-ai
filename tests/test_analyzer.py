@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from src.analyzer import AnalysisError, analyze_group, build_prompt, to_markdown
+from src.analyzer import AnalysisError, _excerpt, analyze_group, build_prompt, to_markdown
 from src.normalize import Review
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
@@ -134,3 +134,29 @@ def test_theme_without_fitting_example_is_dropped():
     answer["topPraises"] = [{"theme": "Odd", "description": "x", "severity": "low", "reviewIds": ["id1"]}]
     report = analyze_group("place1", REVIEWS, FakeLlm([json.dumps(answer)]))
     assert report["topPraises"] == []
+
+
+LONG = ("We came for a birthday dinner and the starters were lovely and the staff were kind. "
+        "Later in the evening we saw a cockroach on our table near the bread basket which was shocking. "
+        "The manager apologised but did not take it off the bill. The desserts were fine though and "
+        "the music was nice enough for a weekday.")
+
+
+def test_excerpt_centres_on_real_phrase():
+    quote = _excerpt(LONG, "saw a cockroach on our table")
+    assert "cockroach on our table" in quote
+    assert quote.startswith("…") and len(quote) <= 222
+
+
+def test_excerpt_ignores_invented_phrase_and_short_text():
+    assert _excerpt(LONG, "the food was poisoned").startswith("We came for a birthday")
+    assert _excerpt("Short review.", "anything") == "Short review."
+
+
+def test_urgent_issue_quote_shows_the_phrase():
+    reviews = REVIEWS + [make(7, 1, LONG, 1)]
+    answer = dict(GOOD_ANSWER)
+    answer["urgentIssues"] = [{"issue": "Pests", "reviewIds": ["id7"],
+                               "phrases": [{"reviewId": "id7", "phrase": "saw a cockroach on our table"}]}]
+    report = analyze_group("place1", reviews, FakeLlm([json.dumps(answer)]))
+    assert "cockroach" in report["urgentIssues"][0]["examples"][0]["quote"]

@@ -13,8 +13,14 @@ from src.normalize import Review
 from src.stats import compute_stats, pick_reply_targets, sample_reviews
 
 MAX_CHARS_PER_REVIEW = 600
-MAX_QUOTE_CHARS = 200
+MAX_QUOTE_CHARS = 220
+QUOTE_LEAD_CHARS = 60
 MAX_EXAMPLES = 3
+
+
+class ExamplePhrase(BaseModel):
+    reviewId: str
+    phrase: str
 
 
 class Theme(BaseModel):
@@ -23,12 +29,14 @@ class Theme(BaseModel):
     severity: Literal["low", "medium", "high"] = "medium"
     reviewIds: list[str] = Field(default_factory=list)
     exampleIds: list[str] = Field(default_factory=list)
+    phrases: list[ExamplePhrase] = Field(default_factory=list)
 
 
 class UrgentIssue(BaseModel):
     issue: str
     reviewIds: list[str] = Field(default_factory=list)
     exampleIds: list[str] = Field(default_factory=list)
+    phrases: list[ExamplePhrase] = Field(default_factory=list)
 
 
 class ReplyDraft(BaseModel):
@@ -120,6 +128,8 @@ Rules:
 - For each theme, list in reviewIds the IDs of ALL reviews below that mention it, and in
   exampleIds the 1-3 reviews where this theme is the MAIN point, clearest first.
   An example must be about that exact theme, not a different complaint by the same person.
+  In phrases, give for each example ID the exact words (5-15 words, copied character for
+  character from that review) that show the theme.
 - topComplaints and topPraises: at most 6 each, most frequent first. Merge near-duplicates.
 - urgentIssues: only safety, health or hygiene, fraud or billing abuse, legal threats,
   discrimination or staff misconduct, each with reviewIds and exampleIds that describe
@@ -143,11 +153,30 @@ def _clean_ids(ids: list[str], known: dict[str, Review]) -> list[str]:
     return seen
 
 
-def _quote(review: Review) -> dict:
+def _excerpt(text: str, phrase: str | None) -> str:
+    """Return up to MAX_QUOTE_CHARS of the review. If the phrase is really in the review,
+    the excerpt is centred on it; otherwise it is the opening of the review."""
+    if len(text) <= MAX_QUOTE_CHARS:
+        return text
+    start = 0
+    if phrase:
+        found = text.lower().find(" ".join(phrase.split()).lower())
+        if found > 0:
+            start = max(0, found - QUOTE_LEAD_CHARS)
+            space = text.find(" ", start)
+            if start > 0 and 0 <= space < found:
+                start = space + 1
+    end = start + MAX_QUOTE_CHARS
+    excerpt = text[start:end].rstrip()
+    if end < len(text):
+        cut = excerpt.rfind(" ")
+        excerpt = (excerpt[:cut] if cut > MAX_QUOTE_CHARS // 2 else excerpt) + "…"
+    return ("…" if start > 0 else "") + excerpt
+
+
+def _quote(review: Review, phrase: str | None = None) -> dict:
     text = " ".join(review.text.split())
-    if len(text) > MAX_QUOTE_CHARS:
-        text = text[: MAX_QUOTE_CHARS - 1].rstrip() + "…"
-    return {"reviewId": review.review_id, "rating": review.rating, "quote": text}
+    return {"reviewId": review.review_id, "rating": review.rating, "quote": _excerpt(text, phrase)}
 
 
 def _fits(review: Review, side: str) -> bool:
@@ -157,10 +186,11 @@ def _fits(review: Review, side: str) -> bool:
     return review.rating <= 3 if side == "negative" else review.rating >= 4
 
 
-def _pick_examples(example_ids: list[str], all_ids: list[str], known: dict[str, Review], side: str) -> list[dict]:
-    ordered = _clean_ids(example_ids + all_ids, known)
+def _pick_examples(item: "Theme | UrgentIssue", known: dict[str, Review], side: str) -> list[dict]:
+    phrases = {p.reviewId: p.phrase for p in item.phrases}
+    ordered = _clean_ids(item.exampleIds + [p.reviewId for p in item.phrases] + item.reviewIds, known)
     good = [i for i in ordered if _fits(known[i], side)]
-    return [_quote(known[i]) for i in good[:MAX_EXAMPLES]]
+    return [_quote(known[i], phrases.get(i)) for i in good[:MAX_EXAMPLES]]
 
 
 def _themes(themes: list[Theme], known: dict[str, Review], side: str = "negative") -> list[dict]:
@@ -168,7 +198,7 @@ def _themes(themes: list[Theme], known: dict[str, Review], side: str = "negative
     result = []
     for theme in themes:
         ids = _clean_ids(theme.reviewIds + theme.exampleIds, known)
-        examples = _pick_examples(theme.exampleIds, theme.reviewIds, known, side)
+        examples = _pick_examples(theme, known, side)
         if not ids or not examples:  # a theme with no real, fitting review behind it is dropped
             continue
         item = {"theme": theme.theme, "description": theme.description}
@@ -233,7 +263,7 @@ def analyze_group(
 
     urgent = []
     for issue in analysis.urgentIssues:
-        examples = _pick_examples(issue.exampleIds, issue.reviewIds, known, "negative")
+        examples = _pick_examples(issue, known, "negative")
         if examples:
             urgent.append({"issue": issue.issue, "examples": examples})
 

@@ -43,6 +43,13 @@
             "description": "A sentence about the business. It makes reply drafts more accurate, for example: 'Family-run dental clinic, appointments by phone'.",
             "editor": "textfield"
         },
+        "geminiApiKey": {
+            "title": "Your own Gemini API key (optional)",
+            "type": "string",
+            "description": "Leave empty to use ours. Add your own key from Google AI Studio for faster, more reliable runs on your paid Gemini plan; your reviews then go only through your own Google account. The key is stored encrypted and never logged.",
+            "editor": "textfield",
+            "isSecret": true
+        },
         "reportLanguage": {
             "title": "Report language",
             "type": "string",

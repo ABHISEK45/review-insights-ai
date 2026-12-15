@@ -39,7 +39,10 @@ async def run(llm: LlmClient | None = None) -> None:
 
         max_reviews = max(20, min(int(actor_input.get("maxReviewsPerGroup") or 300), MAX_REVIEWS_CAP))
         max_groups = int(actor_input.get("maxGroups") or 50)
-        llm = llm or GeminiClient(log=Actor.log.warning)
+        own_key = (actor_input.get("geminiApiKey") or "").strip()
+        if own_key:
+            Actor.log.info("Using the Gemini API key from the input")
+        llm = llm or GeminiClient(api_key=own_key or None, log=Actor.log.warning)
         Actor.log.info(f"Loaded {len(records)} records in {len(groups)} group(s)")
 
         store = await Actor.open_key_value_store()

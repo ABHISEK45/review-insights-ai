@@ -69,10 +69,15 @@ Works out of the box with Google Maps reviews, Trustpilot, Apple App Store, Goog
 }
 ```
 
+## Use your own Gemini key (optional)
+
+Paste your own Gemini API key from Google AI Studio into **Your own Gemini API key**. Your runs then use your Google account and plan, which is faster and more reliable at busy times. The price per report stays the same. The key is stored encrypted and is never written to logs or results.
+
 ## Good to know
 
 - Draft replies are suggestions. Read them before posting.
-- Review text is sent to an AI model (Google Gemini) to find themes. Nothing is stored after the run except your results.
+- Review text is sent to Google Gemini to find themes. Without your own key, the tool currently uses Gemini's free tier, where Google may use the submitted text to improve its products. Reviews are public, but if that matters to you, add your own paid Gemini key.
+- If the AI service is busy and a business can't be analysed, it is skipped and you are not charged for it. Run it again later.
 - Reviewer names and personal details are not included in the report.
 
 ---

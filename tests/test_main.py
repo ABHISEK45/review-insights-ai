@@ -46,3 +46,25 @@ def test_actor_charges_only_successful_reports(tmp_path, monkeypatch):
     charges = [c for c in read_items(tmp_path / "datasets" / "charging-log") if c["event_name"] == "report"]
     assert sum(c["charged_count"] for c in charges) == 1
     assert (kvs / "REPORT").read_text().startswith("# Demo Cafe")
+
+
+def test_own_gemini_key_is_used(tmp_path, monkeypatch):
+    kvs = tmp_path / "key_value_stores" / "default"
+    kvs.mkdir(parents=True)
+    (kvs / "INPUT.json").write_text(json.dumps({
+        "geminiApiKey": "  user-key  ",
+        "reviews": [{"placeId": "p1", "title": "Demo Cafe", "reviewId": "id1", "stars": 1, "text": "Coffee was cold."}],
+    }))
+    monkeypatch.setenv("APIFY_LOCAL_STORAGE_DIR", str(tmp_path))
+    seen = {}
+
+    class SpyClient(FakeLlm):
+        def __init__(self, api_key=None, log=None):
+            seen["key"] = api_key
+
+    monkeypatch.setattr("src.main.GeminiClient", SpyClient)
+    try:
+        asyncio.run(run())
+    except SystemExit as exit_:
+        assert exit_.code in (0, None)
+    assert seen["key"] == "user-key"

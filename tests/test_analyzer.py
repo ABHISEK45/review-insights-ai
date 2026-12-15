@@ -100,3 +100,13 @@ def test_markdown_has_sections():
     assert "## Top complaints" in text
     assert "## Urgent issues" in text
     assert "Sorry about the wait." in text
+
+
+class BrokenLlm:
+    def generate_json(self, prompt):
+        raise RuntimeError("503 UNAVAILABLE")
+
+
+def test_api_failure_becomes_analysis_error():
+    with pytest.raises(AnalysisError, match="LLM request failed"):
+        analyze_group("place1", REVIEWS, BrokenLlm())

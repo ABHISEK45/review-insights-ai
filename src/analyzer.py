@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field, ValidationError
@@ -62,16 +63,27 @@ class GeminiClient:
         self.client = genai.Client(api_key=api_key)
 
     def generate_json(self, prompt: str) -> str:
-        response = self.client.models.generate_content(
-            model=self.model,
-            contents=prompt,
-            config={
-                "response_mime_type": "application/json",
-                "response_schema": LlmAnalysis,
-                "temperature": 0.2,
-            },
-        )
-        return response.text or ""
+        from google.genai import errors
+
+        delays = [5, 15, 40]  # Gemini often returns 429/503 for a short time when busy
+        for attempt in range(len(delays) + 1):
+            try:
+                response = self.client.models.generate_content(
+                    model=self.model,
+                    contents=prompt,
+                    config={
+                        "response_mime_type": "application/json",
+                        "response_schema": LlmAnalysis,
+                        "temperature": 0.2,
+                    },
+                )
+                return response.text or ""
+            except errors.APIError as error:
+                retryable = getattr(error, "code", None) in (429, 500, 502, 503, 504)
+                if not retryable or attempt == len(delays):
+                    raise
+                time.sleep(delays[attempt])
+        return ""
 
 
 def _review_line(review: Review) -> str:
@@ -178,7 +190,11 @@ def analyze_group(
     last_error: Exception | None = None
     for _ in range(2):
         try:
-            analysis = parse_analysis(llm.generate_json(prompt))
+            raw = llm.generate_json(prompt)
+        except Exception as error:  # API or network failure: skip this business, don't crash the run
+            raise AnalysisError(f"LLM request failed: {error}") from error
+        try:
+            analysis = parse_analysis(raw)
             break
         except AnalysisError as error:
             last_error = error

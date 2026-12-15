@@ -79,12 +79,12 @@ class GeminiClient:
             raise RuntimeError("GEMINI_MODEL is not set")
         fallbacks = os.getenv("GEMINI_FALLBACK_MODELS", DEFAULT_FALLBACK_MODELS)
         self.models = [main_model] + [m.strip() for m in fallbacks.split(",") if m.strip() and m.strip() != main_model]
-        # Each request may take at most 2 minutes.
-        self.client = genai.Client(api_key=api_key, http_options={"timeout": 120_000})
+        # Each request may take at most 90 seconds.
+        self.client = genai.Client(api_key=api_key, http_options={"timeout": 90_000})
         # Low thinking keeps cost down; set GEMINI_THINKING=medium for harder datasets.
         self.thinking = (os.getenv("GEMINI_THINKING") or "low").upper()
         self.log = log or (lambda message: None)
-        self.delays = [3, 10]
+        self.delays = [5]  # one retry per model, then the next model
 
     def _call(self, model: str, prompt: str) -> str:
         response = self.client.models.generate_content(

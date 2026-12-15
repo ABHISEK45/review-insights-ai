@@ -15,7 +15,7 @@ def make_client(monkeypatch, responses, fallbacks="backup-model"):
     monkeypatch.setenv("GEMINI_MODEL", "main-model")
     monkeypatch.setenv("GEMINI_FALLBACK_MODELS", fallbacks)
     client = GeminiClient()
-    client.delays = [0, 0]
+    client.delays = [0]
     calls = []
 
     def fake_call(model, prompt):
@@ -36,16 +36,16 @@ def test_retries_then_succeeds_on_main_model(monkeypatch):
 
 
 def test_falls_back_when_main_model_stays_busy(monkeypatch):
-    client, calls = make_client(monkeypatch, [busy(), busy(), busy(), "ok"])
+    client, calls = make_client(monkeypatch, [busy(), busy(), "ok"])
     assert client.generate_json("p") == "ok"
-    assert calls == ["main-model"] * 3 + ["backup-model"]
+    assert calls == ["main-model"] * 2 + ["backup-model"]
 
 
 def test_raises_when_all_models_busy(monkeypatch):
-    client, calls = make_client(monkeypatch, [busy()] * 6)
+    client, calls = make_client(monkeypatch, [busy()] * 4)
     with pytest.raises(errors.ServerError):
         client.generate_json("p")
-    assert len(calls) == 6
+    assert len(calls) == 4
 
 
 def test_non_retryable_error_is_raised_at_once(monkeypatch):

@@ -110,3 +110,27 @@ class BrokenLlm:
 def test_api_failure_becomes_analysis_error():
     with pytest.raises(AnalysisError, match="LLM request failed"):
         analyze_group("place1", REVIEWS, BrokenLlm())
+
+
+def test_examples_prefer_llm_choice_and_matching_rating():
+    answer = dict(GOOD_ANSWER)
+    answer["topComplaints"] = [{
+        "theme": "Slow service", "description": "Long waits", "severity": "high",
+        "reviewIds": ["id3", "id1", "id2"], "exampleIds": ["id2"],
+    }]
+    answer["topPraises"] = [{
+        "theme": "Pastries", "description": "Good croissants", "severity": "low",
+        "reviewIds": ["id1", "id3"], "exampleIds": [],
+    }]
+    report = analyze_group("place1", REVIEWS, FakeLlm([json.dumps(answer)]))
+    complaint = report["topComplaints"][0]
+    assert [e["reviewId"] for e in complaint["examples"]] == ["id2", "id1"]  # chosen first, 5-star id3 skipped
+    assert complaint["mentions"] == 3
+    assert [e["reviewId"] for e in report["topPraises"][0]["examples"]] == ["id3"]  # 1-star id1 skipped
+
+
+def test_theme_without_fitting_example_is_dropped():
+    answer = dict(GOOD_ANSWER)
+    answer["topPraises"] = [{"theme": "Odd", "description": "x", "severity": "low", "reviewIds": ["id1"]}]
+    report = analyze_group("place1", REVIEWS, FakeLlm([json.dumps(answer)]))
+    assert report["topPraises"] == []

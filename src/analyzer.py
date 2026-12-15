@@ -22,11 +22,13 @@ class Theme(BaseModel):
     description: str
     severity: Literal["low", "medium", "high"] = "medium"
     reviewIds: list[str] = Field(default_factory=list)
+    exampleIds: list[str] = Field(default_factory=list)
 
 
 class UrgentIssue(BaseModel):
     issue: str
     reviewIds: list[str] = Field(default_factory=list)
+    exampleIds: list[str] = Field(default_factory=list)
 
 
 class ReplyDraft(BaseModel):
@@ -61,6 +63,8 @@ class GeminiClient:
         if not self.model:
             raise RuntimeError("GEMINI_MODEL is not set")
         self.client = genai.Client(api_key=api_key)
+        # Low thinking keeps cost down; set GEMINI_THINKING=medium for harder datasets.
+        self.thinking = (os.getenv("GEMINI_THINKING") or "low").upper()
 
     def generate_json(self, prompt: str) -> str:
         from google.genai import errors
@@ -75,6 +79,7 @@ class GeminiClient:
                         "response_mime_type": "application/json",
                         "response_schema": LlmAnalysis,
                         "temperature": 0.2,
+                        "thinking_config": {"thinking_level": self.thinking},
                     },
                 )
                 return response.text or ""
@@ -112,10 +117,13 @@ Stats (computed from all {stats['reviewCount']} reviews; do not recalculate): {j
 
 Rules:
 - Base every point only on the reviews below. Do not invent facts.
-- For each theme, list in reviewIds the IDs of ALL reviews below that mention it.
+- For each theme, list in reviewIds the IDs of ALL reviews below that mention it, and in
+  exampleIds the 1-3 reviews where this theme is the MAIN point, clearest first.
+  An example must be about that exact theme, not a different complaint by the same person.
 - topComplaints and topPraises: at most 6 each, most frequent first. Merge near-duplicates.
 - urgentIssues: only safety, health or hygiene, fraud or billing abuse, legal threats,
-  discrimination or staff misconduct. Empty list if none.
+  discrimination or staff misconduct, each with reviewIds and exampleIds that describe
+  that exact issue. Empty list if none.
 - suggestedActions: up to 5 concrete steps the owner can take.
 - replyDrafts: write one reply for each of these review IDs: {targets}.
   Replies are polite, short (2-4 sentences), name the specific problem, do not admit
@@ -142,17 +150,32 @@ def _quote(review: Review) -> dict:
     return {"reviewId": review.review_id, "rating": review.rating, "quote": text}
 
 
-def _themes(themes: list[Theme], known: dict[str, Review], with_severity: bool = True) -> list[dict]:
+def _fits(review: Review, side: str) -> bool:
+    """A complaint example should not be a 5-star review, and a praise example not a 1-star one."""
+    if review.rating is None:
+        return True
+    return review.rating <= 3 if side == "negative" else review.rating >= 4
+
+
+def _pick_examples(example_ids: list[str], all_ids: list[str], known: dict[str, Review], side: str) -> list[dict]:
+    ordered = _clean_ids(example_ids + all_ids, known)
+    good = [i for i in ordered if _fits(known[i], side)]
+    return [_quote(known[i]) for i in good[:MAX_EXAMPLES]]
+
+
+def _themes(themes: list[Theme], known: dict[str, Review], side: str = "negative") -> list[dict]:
+    with_severity = side == "negative"
     result = []
     for theme in themes:
-        ids = _clean_ids(theme.reviewIds, known)
-        if not ids:  # a theme with no real review behind it is dropped
+        ids = _clean_ids(theme.reviewIds + theme.exampleIds, known)
+        examples = _pick_examples(theme.exampleIds, theme.reviewIds, known, side)
+        if not ids or not examples:  # a theme with no real, fitting review behind it is dropped
             continue
         item = {"theme": theme.theme, "description": theme.description}
         if with_severity:
             item["severity"] = theme.severity
         item["mentions"] = len(ids)
-        item["examples"] = [_quote(known[i]) for i in ids[:MAX_EXAMPLES]]
+        item["examples"] = examples
         result.append(item)
     return sorted(result, key=lambda t: t["mentions"], reverse=True)
 
@@ -210,9 +233,9 @@ def analyze_group(
 
     urgent = []
     for issue in analysis.urgentIssues:
-        ids = _clean_ids(issue.reviewIds, known)
-        if ids:
-            urgent.append({"issue": issue.issue, "examples": [_quote(known[i]) for i in ids[:MAX_EXAMPLES]]})
+        examples = _pick_examples(issue.exampleIds, issue.reviewIds, known, "negative")
+        if examples:
+            urgent.append({"issue": issue.issue, "examples": examples})
 
     return {
         "groupKey": group_key,
@@ -221,8 +244,8 @@ def analyze_group(
         "reviewsAnalysed": len(sample),
         "summary": analysis.summary.strip(),
         "sentiment": analysis.sentiment,
-        "topComplaints": _themes(analysis.topComplaints, known),
-        "topPraises": _themes(analysis.topPraises, known, with_severity=False),
+        "topComplaints": _themes(analysis.topComplaints, known, "negative"),
+        "topPraises": _themes(analysis.topPraises, known, "positive"),
         "urgentIssues": urgent,
         "suggestedActions": [a.strip() for a in analysis.suggestedActions if a.strip()],
         "replyDrafts": replies,

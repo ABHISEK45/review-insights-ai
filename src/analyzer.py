@@ -237,9 +237,17 @@ def _fits(review: Review, side: str) -> bool:
     return review.rating <= 3 if side == "negative" else review.rating >= 4
 
 
+def _phrase_in(review: Review, phrase: str) -> bool:
+    words = " ".join(phrase.split()).lower()
+    return bool(words) and words in " ".join(review.text.split()).lower()
+
+
 def _pick_examples(item: "Theme | UrgentIssue", known: dict[str, Review], side: str) -> list[dict]:
     phrases = {p.reviewId: p.phrase for p in item.phrases}
-    ordered = _clean_ids(item.exampleIds + [p.reviewId for p in item.phrases] + item.reviewIds, known)
+    # A phrase copied word for word from a review is the strongest sign that the review is
+    # about this theme, so those reviews come first; the model's own picks come after.
+    verified = [i for i, phrase in phrases.items() if i in known and _phrase_in(known[i], phrase)]
+    ordered = _clean_ids(verified + item.exampleIds + list(phrases) + item.reviewIds, known)
     good = [i for i in ordered if _fits(known[i], side)]
     return [_quote(known[i], phrases.get(i)) for i in good[:MAX_EXAMPLES]]
 

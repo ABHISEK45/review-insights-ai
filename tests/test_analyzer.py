@@ -160,3 +160,25 @@ def test_urgent_issue_quote_shows_the_phrase():
                                "phrases": [{"reviewId": "id7", "phrase": "saw a cockroach on our table"}]}]
     report = analyze_group("place1", reviews, FakeLlm([json.dumps(answer)]))
     assert "cockroach" in report["urgentIssues"][0]["examples"][0]["quote"]
+
+
+def test_review_with_real_copied_phrase_beats_model_pick():
+    # Seen live: the model picked the wrong review for an urgent issue, but its copied
+    # phrase pointed at the right one.
+    answer = dict(GOOD_ANSWER)
+    answer["urgentIssues"] = [{
+        "issue": "Hygiene: hair in food", "reviewIds": ["id1", "id4"], "exampleIds": ["id1"],
+        "phrases": [{"reviewId": "id4", "phrase": "Found a hair in my food"}],
+    }]
+    report = analyze_group("place1", REVIEWS, FakeLlm([json.dumps(answer)]))
+    assert report["urgentIssues"][0]["examples"][0]["reviewId"] == "id4"
+
+
+def test_phrase_not_in_review_gives_no_priority():
+    answer = dict(GOOD_ANSWER)
+    answer["urgentIssues"] = [{
+        "issue": "Hygiene", "reviewIds": ["id4", "id1"], "exampleIds": ["id4"],
+        "phrases": [{"reviewId": "id1", "phrase": "cockroach on the table"}],  # not really in id1
+    }]
+    report = analyze_group("place1", REVIEWS, FakeLlm([json.dumps(answer)]))
+    assert report["urgentIssues"][0]["examples"][0]["reviewId"] == "id4"

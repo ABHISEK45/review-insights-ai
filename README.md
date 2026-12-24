@@ -101,7 +101,7 @@ For YouTube, Instagram, TikTok and Facebook comments, use [Comment Insights AI](
 
 - Draft replies are suggestions. Read them before posting.
 - Review text is sent to Google Gemini to find themes. Without your own key, the tool currently uses Gemini's free tier, where Google may use the submitted text to improve its products. Reviews are public, but if that matters to you, add your own paid Gemini key.
-- If the AI service is busy and a business can't be analysed, it is skipped and you are not charged for it. Run it again later.
+- If the AI service is busy and a business can't be analysed, you still get its rating statistics for free (`aiAnalysis` is `unavailable` and the summary says so). You are not charged for it. Run it again later for the full report.
 - Reviewer names and personal details are not included in the report.
 - On the Apify free plan, one run analyses up to 3 businesses. With a paid Apify plan, or your own Gemini key, there is no such limit.
 - The rating trend compares the last 90 days with older reviews. It needs at least 5 reviews on each side; otherwise it says "not enough history". Fetch more reviews per place to get a trend.
@@ -115,6 +115,6 @@ pip install -r requirements.txt pytest
 pytest
 ```
 
-The Actor needs two environment variables, set as secrets in the Apify Console: `GEMINI_API_KEY` and `GEMINI_MODEL`. Optional: `GEMINI_FALLBACK_MODELS` (comma separated, default `gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite`), tried in order when a model is busy or its daily quota is used up.
+The Actor needs two environment variables, set as secrets in the Apify Console: `GEMINI_API_KEY` and `GEMINI_MODEL`. Optional: `GEMINI_FALLBACK_MODELS` (comma separated, default `gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.8-flash`), tried in order when a model is busy or its daily quota is used up.
 
 Code layout: `src/normalize.py` maps scraper fields to one review shape, `src/stats.py` computes numbers and picks the sample, `src/analyzer.py` builds the prompt, validates the AI answer and assembles the report, `src/main.py` is the Actor entry point. See `PLAN.md` for the design.

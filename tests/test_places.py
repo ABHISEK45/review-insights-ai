@@ -103,3 +103,21 @@ def test_search_link_keeps_only_matching_place():
 def test_single_place_and_plain_reviews_untouched():
     records = [_review("punjab grill", "p", "Punjab Grill", 10), {"placeId": "x", "text": "y"}]
     assert main.keep_best_matches(records) == records
+
+
+def test_large_dataset_is_cut_at_the_cap(monkeypatch):
+    class FakeDataset:
+        async def iterate_items(self, limit, clean):
+            for i in range(limit + 50):  # more rows than the cap: the SDK stops at limit
+                if i >= limit:
+                    return
+                yield {"reviewId": str(i), "text": "ok"}
+
+    async def fake_open(id, force_cloud):
+        return FakeDataset()
+
+    monkeypatch.setattr(main, "MAX_INPUT_RECORDS", 30)
+    monkeypatch.setattr(main.Actor, "open_dataset", fake_open)
+    records = []
+    asyncio.run(main.read_dataset("big", records))
+    assert len(records) == 30

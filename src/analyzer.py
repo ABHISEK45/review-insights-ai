@@ -78,7 +78,7 @@ class TimeBudgetUsedUp(Exception):
 RETRYABLE_CODES = (429, 500, 502, 503, 504)
 # Free tier per day: the Flash Lite models allow about 500 requests each and answer faster;
 # the Flash models about 20. GEMINI_MODEL (set in Apify) is gemini-3.5-flash-lite.
-DEFAULT_FALLBACK_MODELS = "gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.8-flash"
+FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"]
 # Errors where the request is fine but this model can't serve it; the next model may.
 MODEL_UNAVAILABLE_CODES = (400, 404)
 
@@ -92,7 +92,7 @@ class GeminiClient:
     """Calls Gemini and asks for JSON that matches LlmAnalysis.
 
     If the main model is overloaded (429/5xx), it retries briefly and then tries the
-    fallback models in GEMINI_FALLBACK_MODELS (comma separated). A model that times out
+    fallback models in FALLBACK_MODELS. A model that times out
     or whose daily free quota is used up is skipped for the rest of the run. All attempts
     for one report share a time limit (REPORT_TIME_BUDGET)."""
 
@@ -105,16 +105,12 @@ class GeminiClient:
             raise RuntimeError("GEMINI_API_KEY is not set")
         if not main_model:
             raise RuntimeError("GEMINI_MODEL is not set")
-        fallbacks = os.getenv("GEMINI_FALLBACK_MODELS", DEFAULT_FALLBACK_MODELS)
-        self.models = [main_model] + [m.strip() for m in fallbacks.split(",") if m.strip() and m.strip() != main_model]
+        self.models = [main_model] + [m for m in FALLBACK_MODELS if m != main_model]
         # Each request may take at most 90 seconds.
         self.client = genai.Client(api_key=api_key, http_options={"timeout": 90_000})
-        # Low thinking keeps cost down; set GEMINI_THINKING=medium for harder datasets.
-        self.thinking = (os.getenv("GEMINI_THINKING") or "low").upper()
         self.log = log or (lambda message: None)
         self.delays = [5]  # one retry per model, then the next model
         self.skip: set[str] = set()  # timed out or out of daily quota: not tried again this run
-        self.no_thinking: set[str] = set()  # models that rejected the thinking setting
 
     def _call(self, model: str, prompt: str, seconds: float) -> str:
         config = {
@@ -122,9 +118,8 @@ class GeminiClient:
             "response_schema": LlmAnalysis,
             "temperature": 0.2,
             "http_options": {"timeout": int(seconds * 1000)},
+            "thinking_config": {"thinking_level": "LOW"},  # low thinking keeps cost and time down
         }
-        if model not in self.no_thinking:
-            config["thinking_config"] = {"thinking_level": self.thinking}
         response = self.client.models.generate_content(model=model, contents=prompt, config=config)
         return response.text or ""
 
@@ -178,15 +173,6 @@ class GeminiClient:
                         self.skip.add(model)
                         self.log(f"{model} daily quota used up, trying the next model")
                         break
-                    if code == 400 and model not in self.no_thinking and "thinking" in str(error).lower():
-                        self.no_thinking.add(model)
-                        self.log(f"{model} rejected the thinking setting, retrying without it")
-                        try:
-                            return self._call_limited(model, prompt, min(per_request, deadline - time.monotonic()))
-                        except errors.APIError as retry_error:
-                            last_error = retry_error
-                            code = getattr(retry_error, "code", None)
-                            error = retry_error
                     if code in MODEL_UNAVAILABLE_CODES and model != self.models[-1]:
                         self.log(f"{model} can't take this request ({code}), trying the next model")
                         break
@@ -435,7 +421,8 @@ def to_markdown(report: dict) -> str:
         if report[key]:
             lines.append(f"## {title}")
             for theme in report[key]:
-                lines.append(f"- **{theme['theme']}** ({theme['mentions']} reviews): {theme['description']}")
+                count = f"{theme['mentions']} of {report['reviewsAnalysed']} analysed reviews"
+                lines.append(f"- **{theme['theme']}** ({count}): {theme['description']}")
             lines.append("")
     if report["urgentIssues"]:
         lines.append("## Urgent issues")

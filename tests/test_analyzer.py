@@ -98,6 +98,7 @@ def test_markdown_has_sections():
     text = to_markdown(report)
     assert text.startswith("# Demo Cafe")
     assert "## Top complaints" in text
+    assert "of 4 analysed reviews)" in text  # mention counts say what they are out of
     assert "## Urgent issues" in text
     assert "Sorry about the wait." in text
 

@@ -15,7 +15,7 @@ from src.normalize import normalize_all
 
 REPORT_EVENT = "report"
 MAX_REVIEWS_CAP = 1000
-MAX_INPUT_RECORDS = 200_000
+MAX_INPUT_RECORDS = 50_000  # more than this does not fit in the Actor's 512 MB of memory
 MAPS_SCRAPER = "compass/Google-Maps-Reviews-Scraper"
 MAPS_PRICE_PER_REVIEW = Decimal("0.0006")
 DEFAULT_REVIEWS_PER_PLACE = 200
@@ -115,8 +115,12 @@ def keep_best_matches(records: list[dict]) -> list[dict]:
 
 async def read_dataset(dataset_id: str, records: list[dict]) -> None:
     dataset = await Actor.open_dataset(id=dataset_id, force_cloud=Actor.is_at_home())
+    count = 0
     async for item in dataset.iterate_items(limit=MAX_INPUT_RECORDS, clean=True):
         records.append(dict(item))
+        count += 1
+    if count >= MAX_INPUT_RECORDS:
+        Actor.log.warning(f"The dataset is large: using its first {MAX_INPUT_RECORDS:,} reviews.")
 
 
 async def scrape_places(actor_input: dict, records: list[dict]) -> None:

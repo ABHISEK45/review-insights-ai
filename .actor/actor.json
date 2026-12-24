@@ -1,8 +1,8 @@
 {
     "actorSpecification": 1,
     "name": "review-insights-ai",
-    "title": "Review Insights AI: Complaints, Praises & Reply Drafts",
-    "description": "Turn Google Maps, Trustpilot, app store or Amazon reviews into an AI report per business: top complaints and praises with real quotes, urgent issues, rating trend, suggested actions and draft owner replies.",
+    "title": "Google Review Analyzer AI: Complaints & Replies",
+    "description": "Analyze Google Maps reviews with AI. Paste a business link and get top complaints and praises with real quotes, sentiment, urgent issues, rating trend and draft owner replies. Also works on Trustpilot, Amazon and app store review datasets. $0.20 per report plus the reviews scraper's fee.",
     "version": "0.1",
     "buildTag": "latest",
     "input": "./input_schema.json",

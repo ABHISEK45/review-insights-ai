@@ -1,10 +1,8 @@
-# Review Insights AI: complaints, praises and reply drafts from your reviews
+**Review Insights AI is an AI review analyzer for Google Maps reviews.** Paste a business link and get one clear report: what customers complain about, what they love, whether ratings are getting better or worse, which reviews need an urgent look, and draft replies for unanswered negative reviews.
 
-Turn hundreds of Google Maps, Trustpilot, app store or Amazon reviews into one clear report per business. Find out what customers complain about, what they love, whether ratings are getting better or worse, which reviews need an urgent look, and get draft replies for unanswered negative reviews.
+It also analyzes Trustpilot, app store and Amazon reviews: pick the dataset of a reviews scraper run, so you don't paste anything by hand. It works for business owners, agencies and anyone comparing competitors.
 
-Works directly on the output of popular review scrapers, so you don't paste anything by hand.
-
-## What you get for each business
+## What does the review analyzer report?
 
 - **Rating stats**: average, star breakdown, share of 1-2 star reviews, owner reply rate, and the last 90 days compared with earlier
 - **Summary and sentiment** in a few sentences
@@ -16,7 +14,7 @@ Works directly on the output of popular review scrapers, so you don't paste anyt
 
 All numbers are calculated from the data, not guessed by AI. Every quote is copied from a real review and linked by its review ID.
 
-## How to use it
+## How to analyze Google reviews with AI
 
 **Fastest: paste Google Maps links.** Add one or more business links (or place IDs) to **Google Maps places** and click **Start**. The Actor fetches the newest reviews (200 per place by default) and writes the reports. Short share links (`maps.app.goo.gl/...`) work too. Tip: open the business itself in Google Maps before tapping **Share**; if you share a search results list, the Actor keeps only the place whose name best matches your search.
 
@@ -48,7 +46,7 @@ Works out of the box with Google Maps reviews, Trustpilot, Apple App Store, Goog
 | Max reviews analysed per business | When there are more, all 1-2 star reviews come first (up to half), then the newest | 300 |
 | Max businesses per run | Businesses with the most reviews go first | 50 |
 
-## Pricing
+## How much does review analysis cost?
 
 **$0.20 per business report**, plus a tiny $0.00005 start fee per run. You pay only for reports that are produced: if a business can't be analysed, it isn't charged. A run over 10 competitors costs $2. You can set a maximum cost per run when you start it.
 
@@ -76,6 +74,28 @@ When you use **Google Maps places**, the reviews are fetched by [Google Maps Rev
 ## Use your own Gemini key (optional)
 
 Paste your own Gemini API key from Google AI Studio into **Your own Gemini API key**. Your runs then use your Google account and plan, which is faster and more reliable at busy times. The price per report stays the same. The key is stored encrypted and is never written to logs or results.
+
+## FAQ
+
+### Can I analyze my competitors' Google reviews?
+
+Yes. Paste several Google Maps links and you get one report per business.
+
+### Can I analyze Amazon, Trustpilot or app store reviews?
+
+Yes. Run a reviews scraper for that site first, then pick its dataset in **Reviews dataset ID**.
+
+### Does it write replies to negative Google reviews?
+
+It writes draft replies for the most recent unanswered 1-2 star reviews. Read them before posting; the Actor doesn't post anything for you.
+
+### Can I use it through an API or on a schedule?
+
+Yes. Like every Apify Actor, it can be started through the Apify API, on a schedule, or from tools such as Make, Zapier and n8n. Results can be downloaded as JSON, CSV or Excel.
+
+### Can I analyze social media comments too?
+
+For YouTube, Instagram, TikTok and Facebook comments, use [Comment Insights AI](https://apify.com/abhisek-thakur/comment-insights-ai), a comment analyzer that works the same way.
 
 ## Good to know
 

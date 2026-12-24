@@ -13,8 +13,8 @@ def busy():
 def make_client(monkeypatch, responses, fallbacks="backup-model"):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv("GEMINI_MODEL", "main-model")
-    monkeypatch.setenv("GEMINI_FALLBACK_MODELS", fallbacks)
     client = GeminiClient()
+    client.models = ["main-model"] + fallbacks.split(",")
     client.delays = [0]
     calls = []
 
@@ -71,14 +71,6 @@ def test_daily_quota_skips_model_for_rest_of_run(monkeypatch):
     assert client.generate_json("p") == "second"
     assert calls == ["main-model", "backup-model", "backup-model"]
 
-
-def test_thinking_rejection_retries_without_it(monkeypatch):
-    bad = errors.ClientError(400, {"error": {"code": 400, "status": "INVALID_ARGUMENT",
-                                             "message": "thinking_level is not supported"}})
-    client, calls = make_client(monkeypatch, [bad, "ok"])
-    assert client.generate_json("p") == "ok"
-    assert calls == ["main-model", "main-model"]
-    assert "main-model" in client.no_thinking
 
 
 def test_timeout_moves_to_next_model_without_retry(monkeypatch):

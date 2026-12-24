@@ -6,7 +6,7 @@ It also analyzes Trustpilot, app store and Amazon reviews: pick the dataset of a
 
 - **Rating stats**: average, star breakdown, share of 1-2 star reviews, owner reply rate, and the last 90 days compared with earlier
 - **Summary and sentiment** in a few sentences
-- **Top complaints and top praises**, each with how many reviews mention it and real quotes from those reviews
+- **Top complaints and top praises**, each with how many of the analysed reviews mention it and real quotes from those reviews
 - **Urgent issues**: safety, hygiene, fraud or billing problems, legal threats, staff misconduct
 - **Suggested actions** the owner can take
 - **Draft replies** for the most recent unanswered 1-2 star reviews
@@ -57,6 +57,7 @@ When you use **Google Maps places**, the reviews are fetched by [Google Maps Rev
 ```json
 {
   "name": "Demo Cafe",
+  "aiAnalysis": "complete",
   "reviewCount": 182,
   "averageRating": 3.9,
   "trend": "declining",
@@ -104,6 +105,7 @@ For YouTube, Instagram, TikTok and Facebook comments, use [Comment Insights AI](
 - If the AI service is busy and a business can't be analysed, you still get its rating statistics for free (`aiAnalysis` is `unavailable` and the summary says so). You are not charged for it. Run it again later for the full report.
 - Reviewer names and personal details are not included in the report.
 - On the Apify free plan, one run analyses up to 3 businesses. With a paid Apify plan, or your own Gemini key, there is no such limit.
+- A run reads up to 50,000 reviews from a dataset. For bigger datasets, only the first 50,000 are used.
 - The rating trend compares the last 90 days with older reviews. It needs at least 5 reviews on each side; otherwise it says "not enough history". Fetch more reviews per place to get a trend.
 
 ---
@@ -115,6 +117,6 @@ pip install -r requirements.txt pytest
 pytest
 ```
 
-The Actor needs two environment variables, set as secrets in the Apify Console: `GEMINI_API_KEY` and `GEMINI_MODEL`. Optional: `GEMINI_FALLBACK_MODELS` (comma separated, default `gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.8-flash`), tried in order when a model is busy or its daily quota is used up.
+The Actor needs two environment variables in the Apify Console: `GEMINI_API_KEY` (as a secret) and `GEMINI_MODEL`. When that model is busy, times out or has used its daily quota, the fallback models listed in `src/analyzer.py` are tried in order.
 
 Code layout: `src/normalize.py` maps scraper fields to one review shape, `src/stats.py` computes numbers and picks the sample, `src/analyzer.py` builds the prompt, validates the AI answer and assembles the report, `src/main.py` is the Actor entry point. See `PLAN.md` for the design.

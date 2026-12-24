@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from apify import Actor
 
-from src.analyzer import AnalysisError, GeminiClient, LlmClient, analyze_group, to_markdown
+from src.analyzer import AnalysisError, GeminiClient, LlmClient, analyze_group, stats_only_report, to_markdown
 from src.normalize import normalize_all
 
 REPORT_EVENT = "report"
@@ -232,8 +232,12 @@ async def run(llm: LlmClient | None = None) -> None:
                     business_context=actor_input.get("businessContext") or "",
                 )
             except AnalysisError as error:
+                # Save the numbers anyway, free: the dataset is never empty and nobody pays for it.
                 failed += 1
-                Actor.log.warning(f"Skipped {group_key}: {error} (not charged)")
+                Actor.log.warning(f"AI analysis failed for {group_key}: {error}. Saved a free stats-only report.")
+                report = stats_only_report(group_key, reviews)
+                await Actor.push_data(report)  # no charged event
+                markdown_parts.append(to_markdown(report))
                 continue
 
             result = await Actor.push_data(report, charged_event_name=REPORT_EVENT)
@@ -245,9 +249,11 @@ async def run(llm: LlmClient | None = None) -> None:
 
         if markdown_parts:
             await store.set_value("REPORT", "\n---\n\n".join(markdown_parts), content_type="text/markdown")
-        message = f"Done: {done} report(s), {failed} skipped"
+        message = f"Done: {done} report(s)"
+        if failed:
+            message += f", {failed} stats-only (AI unavailable, not charged)"
         if limit is not None and len(groups) > limit:
             message += f" (free plan limit: {limit} businesses per run)"
         if failed:
-            message += ". Skipped businesses were not charged; run again later or add your own Gemini key"
+            message += ". Run again later for the full reports, or add your own Gemini key"
         await Actor.set_status_message(message, is_terminal=True)

@@ -42,7 +42,7 @@ class FakeLlm:
         self.answers = list(answers)
         self.prompts = []
 
-    def generate_json(self, prompt):
+    def generate_json(self, prompt, deadline=None):
         self.prompts.append(prompt)
         return self.answers.pop(0)
 
@@ -103,7 +103,7 @@ def test_markdown_has_sections():
 
 
 class BrokenLlm:
-    def generate_json(self, prompt):
+    def generate_json(self, prompt, deadline=None):
         raise RuntimeError("503 UNAVAILABLE")
 
 
@@ -182,3 +182,19 @@ def test_phrase_not_in_review_gives_no_priority():
     }]
     report = analyze_group("place1", REVIEWS, FakeLlm([json.dumps(answer)]))
     assert report["urgentIssues"][0]["examples"][0]["reviewId"] == "id4"
+
+
+def test_stats_only_report_has_numbers_and_no_ai_parts():
+    from src.analyzer import stats_only_report
+
+    report = stats_only_report("place1", REVIEWS)
+    assert report["aiAnalysis"] == "unavailable"
+    assert report["reviewCount"] == 4 and report["averageRating"] == 2.25
+    assert report["topComplaints"] == [] and report["replyDrafts"] == []
+    assert "not charged" in report["summary"]
+    assert to_markdown(report).startswith("# Demo Cafe")
+
+
+def test_full_report_is_marked_complete():
+    report = analyze_group("place1", REVIEWS, FakeLlm([json.dumps(GOOD_ANSWER)]))
+    assert report["aiAnalysis"] == "complete"

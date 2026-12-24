@@ -101,7 +101,7 @@ For YouTube, Instagram, TikTok and Facebook comments, use [Comment Insights AI](
 
 - Draft replies are suggestions. Read them before posting.
 - Review text is sent to Google Gemini to find themes. Without your own key, the tool currently uses Gemini's free tier, where Google may use the submitted text to improve its products. Reviews are public, but if that matters to you, add your own paid Gemini key.
-- If the AI service is busy and a business can't be analysed, it is skipped and you are not charged for it. Run it again later.
+- If the AI service is busy and a business can't be analysed, you still get its rating statistics for free (`aiAnalysis` is `unavailable` and the summary says so). You are not charged for it. Run it again later for the full report.
 - Reviewer names and personal details are not included in the report.
 - On the Apify free plan, one run analyses up to 3 businesses. With a paid Apify plan, or your own Gemini key, there is no such limit.
 - The rating trend compares the last 90 days with older reviews. It needs at least 5 reviews on each side; otherwise it says "not enough history". Fetch more reviews per place to get a trend.

@@ -18,7 +18,7 @@ def make_client(monkeypatch, responses, fallbacks="backup-model"):
     client.delays = [0]
     calls = []
 
-    def fake_call(model, prompt):
+    def fake_call(model, prompt, seconds=None):
         calls.append(model)
         result = responses.pop(0)
         if isinstance(result, Exception):
@@ -86,3 +86,52 @@ def test_timeout_moves_to_next_model_without_retry(monkeypatch):
     client, calls = make_client(monkeypatch, [timeout, "ok"])
     assert client.generate_json("p") == "ok"
     assert calls == ["main-model", "backup-model"]
+
+
+def test_timed_out_model_is_skipped_for_later_reports(monkeypatch):
+    from src.analyzer import RequestTimeout
+
+    client, calls = make_client(monkeypatch, [RequestTimeout("slow"), "first", "second"])
+    assert client.generate_json("p") == "first"
+    assert client.generate_json("p") == "second"
+    assert calls == ["main-model", "backup-model", "backup-model"]  # main model not tried again
+
+
+def test_time_budget_stops_the_chain(monkeypatch):
+    import time
+
+    from src.analyzer import TimeBudgetUsedUp
+
+    client, calls = make_client(monkeypatch, ["never used"])
+    with pytest.raises(TimeBudgetUsedUp):
+        client.generate_json("p", deadline=time.monotonic() + 5)  # less than MIN_REQUEST_SECONDS left
+    assert calls == []
+
+
+def test_small_prompt_gets_short_timeout_and_never_more_than_time_left(monkeypatch):
+    import time
+
+    from src import analyzer
+
+    client, _ = make_client(monkeypatch, [])
+    seen = []
+    client._call_limited = lambda model, prompt, seconds: seen.append(seconds) or "ok"
+    client.generate_json("small prompt")
+    client.generate_json("x" * (analyzer.SMALL_PROMPT_CHARS + 1))
+    client.generate_json("x" * (analyzer.SMALL_PROMPT_CHARS + 1), deadline=time.monotonic() + 30)
+    assert seen[0] == analyzer.SMALL_REQUEST_TIMEOUT
+    assert seen[1] == analyzer.LARGE_REQUEST_TIMEOUT
+    assert seen[2] <= 30
+
+
+def test_hung_request_is_cut_off_on_the_wall_clock(monkeypatch):
+    import time
+
+    from src.analyzer import RequestTimeout
+
+    client, _ = make_client(monkeypatch, [])
+    client._call = lambda model, prompt, seconds: time.sleep(10) or "late"
+    start = time.monotonic()
+    with pytest.raises(RequestTimeout):
+        client._call_limited("main-model", "p", 0.2)
+    assert time.monotonic() - start < 4
